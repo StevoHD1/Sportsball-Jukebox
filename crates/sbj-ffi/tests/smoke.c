@@ -106,6 +106,8 @@ int main(void) {
     CHECK(sbj_session_duck(s, 0) == SBJ_STATUS_OK);
     CHECK(sbj_session_duck(s, 9) == SBJ_STATUS_INVALID_ARGUMENT);
     CHECK(sbj_session_duck(NULL, 2) != SBJ_STATUS_OK);
+    CHECK(sbj_session_pause_last(s) == SBJ_STATUS_OK);
+    CHECK(sbj_session_pause_last(NULL) != SBJ_STATUS_OK);
     CHECK(sbj_session_set_bank_defaults_json(s, 0, NULL) == SBJ_STATUS_OK);
     CHECK(sbj_session_set_show_colors_json(s, "[{\"name\":\"Home\",\"value\":\"#c8102e\"}]", true)
           == SBJ_STATUS_OK);

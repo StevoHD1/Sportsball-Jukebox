@@ -74,6 +74,9 @@ impl<B: AudioBackend> Session<B> {
 
     /// After a pad starts: exclusive-group hand-over and ducking.
     fn after_start(&mut self, slot: u32, cue: &crate::CueDoc) {
+        if self.paused_last.as_ref().is_some_and(|(s, _)| *s == slot) {
+            self.paused_last = None;
+        }
         self.recent_fires.insert(slot, Instant::now());
         self.remember_fire(slot);
         self.auto_mark_played(slot);

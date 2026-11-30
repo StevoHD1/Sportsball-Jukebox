@@ -31,6 +31,7 @@ struct SportsballJukeboxApp: App {
                 Button("Control (MIDI, OSC, Remote)…") { model.showingControls = true }
                     .keyboardShortcut("m", modifiers: [.command, .shift])
                 Button("Show Settings…") { model.showingSettings = true }
+                Button("Duck, Stop All & Keys…") { model.showingLiveControls = true }
                 Button("Bank Settings…") { model.showingBankSettings = true }
                 Button("Bulk Edit Pads…") { model.openBulkEdit(bank: nil) }
                     .keyboardShortcut("b", modifiers: [.command, .shift])
@@ -86,6 +87,8 @@ struct SportsballJukeboxApp: App {
                 Divider()
                 Button("Stop All") { model.stopAll() }
                     .keyboardShortcut(".", modifiers: [.command])
+                Button(model.duckOn ? "Unduck" : "Duck") { model.toggleDuck() }
+                Button("Pause / Resume Last") { model.pauseLast() }
             }
         }
     }

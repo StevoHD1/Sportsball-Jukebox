@@ -220,6 +220,27 @@ final class EngineSession: @unchecked Sendable {
         try Engine.check(sbj_session_save_with_audio(handle, url.path))
     }
 
+    // MARK: Live controls
+
+    /// Show-wide live settings (see sbj_session_set_live_settings_json);
+    /// NSNull clears a value.
+    func setLiveSettings(_ settings: [String: Any]) throws {
+        let data = try JSONSerialization.data(withJSONObject: settings)
+        try Engine.check(sbj_session_set_live_settings_json(handle, String(decoding: data, as: UTF8.self)))
+    }
+
+    enum DuckAction: Int32 {
+        case off = 0, on, toggle, press, release
+    }
+
+    func duck(_ action: DuckAction) {
+        _ = sbj_session_duck(handle, action.rawValue)
+    }
+
+    func pauseLast() throws {
+        try Engine.check(sbj_session_pause_last(handle))
+    }
+
     // MARK: Played marks
 
     func setPlayed(slot: Int, _ played: Bool) {

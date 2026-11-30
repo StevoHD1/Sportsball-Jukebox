@@ -488,6 +488,39 @@ the pre-game check warns about steps on empty pads.
 - **Bank settings:** `bank_defaults` gives a bank its own settings for
   new pads, overriding `pad_defaults`
   (`effective_pad_defaults(bank)`). Removing a bank drops its settings.
+- **Live effects** (`sbj-engine/src/tone.rs`): each player has a
+  three-band EQ (low shelf, mid bell, high shelf). The EQ coefficients
+  are computed on the control thread and sent in. Each player also has a
+  low-pass filter whose cutoff sweeps exponentially, recomputing its
+  coefficients every 32 frames on the audio thread (arithmetic only). All
+  filter state is allocated with the engine.
+  - **The duck bus:** while ducked, duckable players (every pad; the
+    preview player is excluded) are mixed into a bus, which is turned
+    down and/or low-passed as one. Pads started while ducked are
+    therefore ducked too.
+  - **Styled Stop All:** each playing player fades its volume and/or
+    sweeps its own low-pass over the fade, then stops. With no volume
+    fade, a per-player countdown (`stop_after`) stops it. Stopping resets
+    the filter, so the next start is clean.
+- **Duck button** (`live.rs`): `duck_press` ducks at once;
+  `duck_release` after a hold of at least `DUCK_TAP` (0.35 s) un-ducks
+  (push to talk). A tap leaves it on, or turns it off if it was already
+  on.
+  - **Sources:** the app (header button and its key, mouse and key
+    up/down), MIDI (note-off or CC 0 arrive as
+    `ControlMessage::MidiRelease`; program changes toggle), OSC
+    (`/sbj/duck 1`/`0`, `/sbj/duck` toggles) and the remote's button
+    (`/api/duck/press`, `/release`).
+  - **Settings:** `duck` (dB and/or cutoff, and the fade) and
+    `stop_all_style`. `set_live_settings` also sets the played style
+    (`off`/`dim`/`color`/`image`, with `played_image`), the default
+    `text_color`, `space_action` and the Stop All / Duck keys (handled
+    by the app's key monitor).
+- **Label pads** (`CueDoc.label`): headings with a title and colours.
+  Firing them does nothing, nothing is loaded, and the pre-game check
+  ignores them.
+- **Pause Last** (`pause_last`): pauses the last pad fired that's still
+  playing, or carries on the one it paused.
 - **Bulk edit** (`bulk.rs`): `bulk_edit(bank, PadChanges)` changes only
   the settings given, on every pad or on one bank's pads. The settings
   are colour, volume, fades, loop, group, output, duck, level match,

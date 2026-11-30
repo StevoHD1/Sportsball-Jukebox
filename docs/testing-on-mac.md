@@ -269,6 +269,27 @@ built-in speakers or headphones)
       2 s, apply: only that bank's pads change, and only their fade-out.
       Choose the whole show, tick Colour → Default: every pad goes back
       to the default colour. Undo reverses each.
+- [ ] Duck button (header): tap it while a pad plays, and everything
+      drops; tap again, and it comes back. Press and hold: ducked only
+      while held. Fire a pad while ducked: it plays ducked. A headphone
+      preview isn't ducked. Show → Duck, Stop All & Keys…: turn on
+      "Muffle", and ducking sounds muffled.
+- [ ] Same window: Stop All with only "Sweep a low-pass" ticked muffles
+      everything at full volume, then stops. Fire a pad straight after
+      Stop All: it isn't muffled. Change the Stop All key (e.g. F1) and
+      set a Duck key; both work, including holding the Duck key.
+- [ ] Space bar: try each option (GO, Stop All, Fade Last, Pause/Resume
+      Last, Duck, Nothing). Typing a space in a text field still types.
+- [ ] MIDI: learn Duck in Control; hold the note to duck, tap to toggle.
+      Phone remote: the DUCK button does the same.
+- [ ] Pad editor → EQ: cut the low band on a playing pad, and the bass
+      drops. Text Colour: pick white or black; Automatic picks a readable
+      one on light pads.
+- [ ] Right-click an empty pad → Add Label…: a heading appears.
+      Double-click to rename; drag it to move; right-click for colours.
+- [ ] Show Settings → Played pads: try Dim, Fill with a colour (it covers
+      a pad's picture) and Show a picture (choose one); mark pads played.
+- [ ] Drag a pad onto another: a ⇄ shows and they swap.
 - [ ] Watch Folders → File types: untick MP3 and drop an MP3 and a WAV
       into the folder: only the WAV is added. Text and video files are
       never added; MP4 only when ticked.

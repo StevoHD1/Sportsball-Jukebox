@@ -107,7 +107,7 @@ char *sbj_session_show_json(const SbjSession *session);
  *  "preview": {"slot" (4294967295 for a library file), "file": string|null,
  *  "playing","paused","position","duration"}|null,
  *  "bank", "standby": index|null, "played": [slot],
- *  "watch_imports": number, "duck": bool, "downloads": number, "missing_watch_folders": [path], "undo": label|null, "redo": label|null, "last": slot|null (most recently
+ *  "watch_imports": number, "duck": bool, "paused": slot|null, "downloads": number, "missing_watch_folders": [path], "undo": label|null, "redo": label|null, "last": slot|null (most recently
  *  fired pad still playing), "single_play": [bank],
  *  "learning": "cue:N|stop_all|next_bank|prev_bank|rundown_go|fade_last|duck"|null,
  *  "last_control": string|null, "midi_inputs": [string]|null (null = MIDI off),
@@ -204,6 +204,9 @@ SbjStatus sbj_session_set_live_settings_json(const SbjSession *session, const ch
 /* Duck button: 0 off, 1 on, 2 toggle, 3 press, 4 release (a quick
  * press+release toggles; a hold ducks while held). */
 SbjStatus sbj_session_duck(const SbjSession *session, int32_t action);
+/* Pause the last pad fired still playing, or carry on the one this paused
+ * (status JSON "paused": slot|null). */
+SbjStatus sbj_session_pause_last(const SbjSession *session);
 SbjStatus sbj_session_bulk_edit_json(const SbjSession *session, int32_t bank, const char *json,
                                      uint32_t *changed);
 

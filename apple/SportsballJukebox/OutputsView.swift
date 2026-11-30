@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Edit the show's logical outputs: a name, a preferred device and a
 /// backup used automatically if the preferred one fails.
@@ -212,9 +214,22 @@ struct ShowSettingsView: View {
     @State private var levelMatchOn = false
     @State private var levelTarget = -16.0
     @State private var padDefaults = PadDefaults()
-    @State private var playedOn = false
+    @State private var playedStyle = PlayedStyle.off
     @State private var playedColor = "#555555"
+    @State private var playedImage: String?
     @State private var markPlayed = true
+    @State private var textColor: String?
+
+    private var textColorName: String {
+        guard let textColor else { return "Automatic" }
+        switch textColor.uppercased() {
+        case "#FFFFFF": return "White"
+        case "#000000": return "Black"
+        default:
+            return model.show.preset(for: textColor)?.name
+                ?? PadColor(rawValue: textColor)?.rawValue.capitalized ?? textColor
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -250,16 +265,60 @@ struct ShowSettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            HStack {
+                Text("Pad titles")
+                Menu {
+                    Button("Automatic (black or white for contrast)") { textColor = nil }
+                    Button("White") { textColor = "#FFFFFF" }
+                    Button("Black") { textColor = "#000000" }
+                    ForEach(model.show.colors, id: \.self) { preset in
+                        Button(preset.name) { textColor = preset.value }
+                    }
+                    ForEach(PadColor.allCases, id: \.self) { c in
+                        Button(c.rawValue.capitalized) { textColor = c.rawValue }
+                    }
+                } label: {
+                    Text(textColorName)
+                }
+                .fixedSize()
+                ColorPicker("Custom title colour", selection: Binding(
+                    get: { PadColor.color(named: textColor ?? "#FFFFFF") },
+                    set: { if let hex = PadColor.hex($0) { textColor = hex } }
+                ), supportsOpacity: false)
+                .labelsHidden()
+                Text("A pad's own text colour (in its editor) wins.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             DisclosureGroup("Played pads") {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Toggle("Show played pads in", isOn: $playedOn)
-                        PlayedColourPicker(value: $playedColor)
-                            .disabled(!playedOn)
+                        Picker("Played pads", selection: $playedStyle) {
+                            ForEach(PlayedStyle.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        .frame(width: 280)
+                        if playedStyle == .color {
+                            PlayedColourPicker(value: $playedColor)
+                        }
+                    }
+                    if playedStyle == .image {
+                        HStack {
+                            Button(playedImage == nil ? "Choose Picture…" : "Change Picture…") {
+                                let panel = NSOpenPanel()
+                                panel.allowedContentTypes = [.image]
+                                if panel.runModal() == .OK, let url = panel.url {
+                                    playedImage = model.storedImagePath(for: url)
+                                }
+                            }
+                            Text(playedImage.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "No picture yet: played pads are dimmed")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     Toggle("Mark pads as played when they fire", isOn: $markPlayed)
-                        .disabled(!playedOn)
-                    Text("Played pads show a ✓ (and this colour), so you can see what's been used this game. Right-click a pad to mark or unmark it; Reset Played on the bank bar clears the page.")
+                        .disabled(playedStyle == .off)
+                    Text("Played pads show a ✓, and are dimmed, filled with a colour (covering their picture) or show a picture of your choice, so you can see what's been used this game. Right-click a pad to mark or unmark it; Reset Played on the bank bar clears the page.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -312,11 +371,24 @@ struct ShowSettingsView: View {
                         banks: banks.map(\.name),
                         stopAllFade: stopAllFade,
                         levelMatch: levelMatchOn ? levelTarget : nil,
-                        playedColor: playedOn ? playedColor : nil,
+                        playedColor: playedStyle == .color ? playedColor : model.show.playedColor,
                         markPlayed: markPlayed
                     )
                     if padDefaults != (model.show.padDefaults ?? PadDefaults()) {
                         model.setPadDefaults(padDefaults == PadDefaults() ? nil : padDefaults)
+                    }
+                    if playedStyle != model.show.effectivePlayedStyle
+                        || playedImage != model.show.playedImage
+                        || textColor != model.show.textColor
+                    {
+                        model.setLiveSettings(
+                            [
+                                "played_style": playedStyle.rawValue,
+                                "played_image": jsonNullable(playedImage),
+                                "text_color": jsonNullable(textColor),
+                            ],
+                            undo: "Show Settings"
+                        )
                     }
                     dismiss()
                 }
@@ -337,8 +409,10 @@ struct ShowSettingsView: View {
                 levelTarget = target
             }
             padDefaults = model.show.padDefaults ?? PadDefaults()
-            playedOn = model.show.playedColor != nil
+            playedStyle = model.show.effectivePlayedStyle
             playedColor = model.show.playedColor ?? "#555555"
+            playedImage = model.show.playedImage
+            textColor = model.show.textColor
             markPlayed = model.show.markPlayed
         }
     }

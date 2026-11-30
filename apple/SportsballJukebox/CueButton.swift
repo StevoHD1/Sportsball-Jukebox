@@ -54,6 +54,13 @@ enum PadColor: String, CaseIterable {
         return image
     }
 
+    /// Whether a colour is light enough to need dark text on it.
+    static func isLight(_ color: Color) -> Bool {
+        guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return false }
+        let luminance = 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent
+        return luminance > 0.62
+    }
+
     /// "#RRGGBB" for a colour from the colour picker.
     static func hex(_ color: Color) -> String? {
         guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return nil }
@@ -87,6 +94,9 @@ struct CueButton: View {
 
     var body: some View {
         Button {
+            if cue?.label == true {
+                return  // a heading: double-click renames
+            }
             // Option-click previews in the headphones instead.
             if NSEvent.modifierFlags.contains(.option), cue != nil {
                 model.preview(slot)
@@ -99,7 +109,11 @@ struct CueButton: View {
                 image: cue.flatMap { model.padImage(for: $0) },
                 height: height,
                 played: model.isPlayed(slot),
+                playedStyle: model.show.effectivePlayedStyle,
                 playedColor: model.show.playedColor,
+                playedImage: model.playedImage,
+                textColor: (cue?.textColor ?? model.show.textColor).map { PadColor.color(named: $0) },
+                swapHint: isDropTarget && cue != nil,
                 state: state,
                 hasProblems: !problems.isEmpty,
                 isBusy: isBusy
@@ -108,7 +122,10 @@ struct CueButton: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .modifier(Hotkey(key: model.suspendHotkeys ? nil : cue?.hotkey))
+        .simultaneousGesture(TapGesture(count: 2).onEnded {
+            if cue?.label == true { model.renameLabel(slot) }
+        })
+        .modifier(Hotkey(key: model.suspendHotkeys || cue?.label == true ? nil : cue?.hotkey))
         .contextMenu { menu }
         .draggable(URL(string: "\(padScheme)://\(slot)")!) {
             Text(cue?.title ?? "Pad \(slot + 1)")
@@ -190,7 +207,20 @@ struct CueButton: View {
 
     @ViewBuilder
     private var menu: some View {
-        if let cue {
+        if let cue, cue.label {
+            Button("Rename Label…") { model.renameLabel(slot) }
+            Menu("Colour") {
+                ForEach(model.show.colors, id: \.self) { preset in
+                    Button(preset.name) { model.setLabelColors(slot, color: preset.value) }
+                }
+                ForEach(PadColor.allCases, id: \.self) { c in
+                    Button(c.rawValue.capitalized) { model.setLabelColors(slot, color: c.rawValue) }
+                }
+            }
+            TextColourMenu(value: cue.textColor) { model.setTextColor(slot, $0) }
+            Divider()
+            Button("Remove Label", role: .destructive) { model.clear(slot) }
+        } else if let cue {
             Button("Edit Pad…") { model.editing = EditTarget(id: slot) }
             Button("Add to Rundown") { model.addToRundown(pad: slot) }
             Button(model.isPlayed(slot) ? "Unmark as Played" : "Mark as Played") {
@@ -229,6 +259,31 @@ struct CueButton: View {
             Button("Clear Pad", role: .destructive) { model.clear(slot) }
         } else {
             Button("Load Sound…") { model.chooseSound(for: slot) }
+            Button("Add Label…") { model.addLabel(at: slot) }
+        }
+    }
+}
+
+/// Pick a title colour: automatic, white, black, a show preset or a
+/// standard colour.
+struct TextColourMenu: View {
+    @EnvironmentObject private var model: AppModel
+    let value: String?
+    let set: (String?) -> Void
+
+    var body: some View {
+        Menu("Text Colour") {
+            Button((value == nil ? "✓ " : "") + "Automatic (show default)") { set(nil) }
+            Divider()
+            ForEach(["#FFFFFF", "#000000"], id: \.self) { hex in
+                Button((value == hex ? "✓ " : "") + (hex == "#FFFFFF" ? "White" : "Black")) { set(hex) }
+            }
+            ForEach(model.show.colors, id: \.self) { preset in
+                Button((value == preset.value ? "✓ " : "") + preset.name) { set(preset.value) }
+            }
+            ForEach(PadColor.allCases, id: \.self) { c in
+                Button((value == c.rawValue ? "✓ " : "") + c.rawValue.capitalized) { set(c.rawValue) }
+            }
         }
     }
 }
@@ -237,20 +292,72 @@ private struct PadFace: View {
     let cue: CueDoc?
     let image: NSImage?
     let height: CGFloat
-    /// Marked as played (shown in the played colour, with a ✓).
+    /// Marked as played (shown per the played style, with a ✓).
     let played: Bool
+    let playedStyle: PlayedStyle
     let playedColor: String?
+    let playedImage: NSImage?
+    /// Title colour; nil = automatic contrast.
+    let textColor: Color?
+    /// A pad is being dragged over this one: they'll swap.
+    var swapHint = false
     let state: CueStatus
     let hasProblems: Bool
     let isBusy: Bool
 
     private let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
 
+    /// Played and not playing: the played style applies.
+    private var showPlayed: Bool { played && !state.playing && cue != nil }
+
+    /// The picture shown: the played picture, nothing when a played colour
+    /// covers it, else the pad's own.
+    private var shownImage: NSImage? {
+        if showPlayed {
+            switch playedStyle {
+            case .image: return playedImage ?? image
+            case .color: return playedColor == nil ? image : nil
+            case .off, .dim: return image
+            }
+        }
+        return image
+    }
+
+    private var foreground: Color {
+        if cue == nil { return .secondary }
+        if let textColor { return textColor }
+        if shownImage != nil { return .white }
+        return PadColor.isLight(background) ? .black : .white
+    }
+
     var body: some View {
+        if cue?.label == true {
+            labelFace
+        } else {
+            padFace
+        }
+    }
+
+    /// A heading button: its title, big and centred.
+    private var labelFace: some View {
+        ZStack {
+            shape.fill(PadColor.color(named: cue?.color ?? "gray"))
+            Text(cue?.title ?? "")
+                .font(.system(size: compact ? 15 : 20, weight: .heavy))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
+                .foregroundStyle(foreground)
+                .padding(8)
+        }
+        .frame(height: height)
+    }
+
+    private var padFace: some View {
         ZStack(alignment: .leading) {
             shape.fill(background)
 
-            if let image {
+            if let image = shownImage {
                 // The picture fills the pad; a dark fade at the bottom keeps
                 // the title readable.
                 Color.clear
@@ -269,12 +376,24 @@ private struct PadFace: View {
                 .clipShape(shape)
             }
 
+            if showPlayed && (playedStyle == .dim || (playedStyle == .image && playedImage == nil)) {
+                shape.fill(Color.black.opacity(0.55))
+            }
+
             GeometryReader { geometry in
                 Rectangle()
                     .fill(isEnding ? Color.red.opacity(0.55) : Color.white.opacity(0.22))
                     .frame(width: geometry.size.width * state.progress)
             }
             .clipShape(shape)
+
+            if swapHint {
+                Image(systemName: "arrow.left.arrow.right.circle.fill")
+                    .font(.system(size: min(height * 0.35, 34)))
+                    .foregroundStyle(.white, Color.accentColor)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+            }
 
             VStack(alignment: .leading, spacing: 4) {
                 topRow
@@ -300,7 +419,7 @@ private struct PadFace: View {
                         .opacity(0.85)
                 }
             }
-            .foregroundStyle(cue == nil ? Color.secondary : Color.white)
+            .foregroundStyle(foreground)
             .padding(compact ? 6 : 10)
         }
         .frame(height: height)
@@ -383,7 +502,7 @@ private struct PadFace: View {
 
     private var background: Color {
         guard let cue else { return Color.secondary.opacity(0.12) }
-        if played, !state.playing, let playedColor {
+        if showPlayed, playedStyle == .color, let playedColor {
             return PadColor.color(named: playedColor)
         }
         let base = PadColor.color(named: cue.color)

@@ -364,6 +364,8 @@ pub struct Session<B: AudioBackend> {
     watch: watch::WatchState,
     /// The Duck button.
     duck: live::DuckState,
+    /// The pad (and its players) Pause Last paused.
+    paused_last: Option<(u32, Vec<PlayerId>)>,
     downloads: watch::Downloads,
     watch_interval: Duration,
     /// Override for the engine's declick length (tests use 0).
@@ -423,6 +425,7 @@ impl<B: AudioBackend> Session<B> {
             retry_interval: DEFAULT_RETRY_INTERVAL,
             watch: watch::WatchState::default(),
             duck: live::DuckState::default(),
+            paused_last: None,
             downloads: watch::Downloads::default(),
             watch_interval: watch::DEFAULT_WATCH_INTERVAL,
             declick_seconds: None,
@@ -498,6 +501,7 @@ impl<B: AudioBackend> Session<B> {
         self.dirty = false;
         self.played.clear();
         self.duck = live::DuckState::default();
+        self.paused_last = None;
         self.reset_watch();
         self.reset_undo();
         self.outputs = (0..self.show.outputs.len())
@@ -1340,6 +1344,7 @@ impl<B: AudioBackend> Session<B> {
     /// Stops everything on every output.
     pub fn stop_all(&mut self, fade_seconds: f64) -> Result<()> {
         self.recent_fires.clear();
+        self.paused_last = None;
         let style = self.show.stop_all_style;
         for live in self.outputs.iter_mut().filter_map(|o| o.live.as_mut()) {
             let fade = seconds_to_samples(fade_seconds, live.config.sample_rate);

@@ -574,6 +574,7 @@ pub unsafe extern "C" fn sbj_session_status_json(session: *const SbjSession) -> 
                 "played": session.played(),
                 "watch_imports": session.watch_imports(),
                 "duck": session.duck_active(),
+                "paused": session.paused_pad(),
                 "downloads": session.download_changes(),
                 "missing_watch_folders": session.missing_watch_folders(),
                 "undo": session.undo_label(),
@@ -1179,6 +1180,22 @@ pub unsafe extern "C" fn sbj_session_set_live_settings_json(
     unsafe {
         with_session(session, |s| {
             session_status(s.lock().set_live_settings(settings))
+        })
+    }
+}
+
+/// Pauses the most recently fired pad still playing, or carries on the
+/// pad this paused (the space bar's "Pause/Resume Last"). Status JSON
+/// "paused" is the paused pad or null.
+///
+/// # Safety
+/// `session` must be null or a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sbj_session_pause_last(session: *const SbjSession) -> SbjStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_session(session, |s| {
+            session_status(s.lock().pause_last().map(|_| ()))
         })
     }
 }

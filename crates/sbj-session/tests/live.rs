@@ -237,3 +237,28 @@ fn live_settings_are_cleaned_up_and_saved() {
         PlayedStyle::Off
     );
 }
+
+#[test]
+fn pause_last_pauses_and_carries_on() {
+    let (_b, mut s) = setup();
+    s.fire_cue(0).unwrap();
+    pull(&mut s, 0, 1_000);
+    assert_eq!(s.pause_last().unwrap(), Some((0, true)));
+    pull(&mut s, 0, 64);
+    assert!(!s.cue_state(0).unwrap().playing);
+    let at = s.cue_state(0).unwrap().position_seconds;
+    assert!(
+        pull(&mut s, 0, 100).iter().all(|&x| x == 0.0),
+        "silent while paused"
+    );
+    assert_eq!(s.paused_pad(), Some(0));
+    assert_eq!(s.pause_last().unwrap(), Some((0, false)));
+    pull(&mut s, 0, 1);
+    let state = s.cue_state(0).unwrap();
+    assert!(state.playing);
+    assert!(
+        (state.position_seconds - at).abs() < 0.01,
+        "carried on from where it was"
+    );
+    assert_eq!(s.paused_pad(), None);
+}
