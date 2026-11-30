@@ -204,6 +204,15 @@ SbjStatus sbj_session_set_live_settings_json(const SbjSession *session, const ch
 /* Duck button: 0 off, 1 on, 2 toggle, 3 press, 4 release (a quick
  * press+release toggles; a hold ducks while held). */
 SbjStatus sbj_session_duck(const SbjSession *session, int32_t action);
+/* AutoLoop Tail (SLOW): the longest seamless loop in the pad's last
+ * window_seconds (15/30/60) before any fade-out:
+ * {"start": s, "end": s, "score": 0-1} in the pad's own (unstretched)
+ * time, or "null" if nothing loops well. NULL on failure. Free with
+ * sbj_string_free. Pads' "tempo", "fit_seconds" and "reverb" {"mix",
+ * "size"} (0-1) are in the show JSON; processing happens when they load. */
+char *sbj_session_autoloop_json(const SbjSession *session, uint32_t slot, double window_seconds);
+/* Speed a pad with tempo / Fit To Time plays at (1 = normal). */
+double sbj_session_cue_speed(const SbjSession *session, uint32_t slot);
 /* Pause the last pad fired still playing, or carry on the one this paused
  * (status JSON "paused": slot|null). */
 SbjStatus sbj_session_pause_last(const SbjSession *session);

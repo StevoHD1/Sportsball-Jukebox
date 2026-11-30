@@ -479,6 +479,33 @@ pub struct CueDoc {
     /// colours, no sound. Firing it does nothing.
     #[serde(default, skip_serializing_if = "is_false")]
     pub label: bool,
+    /// Playback speed without changing pitch (1.1 = 10 % faster), 0.5–2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tempo: Option<f64>,
+    /// Stretch or squeeze the pad to exactly this many seconds (wins over
+    /// `tempo`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit_seconds: Option<f64>,
+    /// Reverb; `None` = dry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reverb: Option<ReverbDoc>,
+}
+
+/// A pad's reverb: `mix` 0–1 (how much reverb), `size` 0–1 (room to hall).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ReverbDoc {
+    #[serde(default = "default_reverb_mix")]
+    pub mix: f32,
+    #[serde(default = "default_reverb_size")]
+    pub size: f32,
+}
+
+fn default_reverb_mix() -> f32 {
+    0.25
+}
+
+fn default_reverb_size() -> f32 {
+    0.5
 }
 
 /// A pad's three-band EQ (dB; frequencies in Hz).
@@ -769,7 +796,19 @@ impl CueDoc {
             eq: None,
             text_color: None,
             label: false,
+            tempo: None,
+            fit_seconds: None,
+            reverb: None,
         }
+    }
+
+    /// Has tempo, Fit To Time or reverb (playlists don't).
+    pub fn is_processed(&self) -> bool {
+        self.playlist.is_none()
+            && !self.label
+            && (self.fit_seconds.is_some_and(|s| s > 0.0)
+                || self.tempo.is_some_and(|t| (t - 1.0).abs() > 1e-4)
+                || self.reverb.is_some_and(|r| r.mix > 0.0))
     }
 
     /// Every audio file the cue uses.

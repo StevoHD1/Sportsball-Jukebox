@@ -97,13 +97,20 @@ impl<B: AudioBackend> Session<B> {
             }
             None => {
                 let audio = self.audio_at_rate(&cue, rate);
+                let (built, audio) = self.timeline_inputs(&cue, rate, audio);
                 // Markers never act on other pads from the preview player.
                 show::cue_timeline(
-                    &cue,
+                    &built,
                     rate,
                     &audio,
                     &|_| show::PadTarget::Elsewhere,
-                    &|file| self.level_gain(&cue, file),
+                    &|file| {
+                        if file == crate::process::PROCESSED {
+                            1.0
+                        } else {
+                            self.level_gain(&cue, file)
+                        }
+                    },
                 )
                 .0
             }

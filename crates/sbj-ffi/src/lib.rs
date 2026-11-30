@@ -1184,6 +1184,53 @@ pub unsafe extern "C" fn sbj_session_set_live_settings_json(
     }
 }
 
+/// AutoLoop Tail (SLOW: renders and analyses the pad): the longest
+/// seamless loop in the pad's last `window_seconds` (15, 30 or 60), before
+/// any fade-out, as JSON `{"start": s, "end": s, "score": 0-1}` in the
+/// pad's own (unstretched) time, or "null" when nothing loops well. Null
+/// on failure (see `sbj_last_error_message`). Free with `sbj_string_free`.
+///
+/// # Safety
+/// `session` must be null or a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sbj_session_autoloop_json(
+    session: *const SbjSession,
+    slot: u32,
+    window_seconds: f64,
+) -> *mut c_char {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        session_string(session, |s| {
+            let found = s
+                .lock()
+                .autoloop_tail(slot, window_seconds)
+                .map_err(|e| fail(SbjStatus::ShowError, e.to_string()))?;
+            Ok(match found {
+                Some(l) => json!({"start": l.start, "end": l.end, "score": l.score}).to_string(),
+                None => "null".into(),
+            })
+        })
+    }
+}
+
+/// The speed a pad with tempo or Fit To Time plays at (1 = normal; 1 for
+/// other pads or on failure).
+///
+/// # Safety
+/// `session` must be null or a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sbj_session_cue_speed(session: *const SbjSession, slot: u32) -> f64 {
+    let mut speed = 1.0;
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_session(session, |s| {
+            speed = s.lock().cue_speed(slot);
+            SbjStatus::Ok
+        })
+    };
+    speed
+}
+
 /// Pauses the most recently fired pad still playing, or carries on the
 /// pad this paused (the space bar's "Pause/Resume Last"). Status JSON
 /// "paused" is the paused pad or null.
