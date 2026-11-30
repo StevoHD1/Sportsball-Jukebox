@@ -21,6 +21,9 @@ impl<B: AudioBackend> Session<B> {
         let Some(cue) = self.show.cue(slot).cloned() else {
             return Ok(());
         };
+        if cue.label {
+            return Ok(());
+        }
         if cue.playlist.is_some() {
             if self.fire_playlist(slot, &cue)? {
                 self.single_play_handover(slot);

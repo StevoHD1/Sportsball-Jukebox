@@ -237,6 +237,8 @@ impl<B: AudioBackend> Session<B> {
         let fade = seconds_to_samples(fade_in, rate) as u32;
         live.controller.load(new, timeline)?;
         live.controller.set_route(new, route_first, route_count)?;
+        live.controller
+            .set_player_eq(new, cue.eq.and_then(|e| e.engine()))?;
         live.controller.set_player_gain_over(
             new,
             if fade > 0 { 0.0 } else { cue.gain * duck },

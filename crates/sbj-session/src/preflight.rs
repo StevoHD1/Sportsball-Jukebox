@@ -125,7 +125,7 @@ impl<B: AudioBackend> Session<B> {
             );
         }
         let mut not_ready = 0;
-        for cue in &self.show.cues {
+        for cue in self.show.cues.iter().filter(|c| !c.label) {
             if cue.files().is_empty() {
                 add(
                     CheckLevel::Warning,

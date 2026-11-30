@@ -107,9 +107,9 @@ char *sbj_session_show_json(const SbjSession *session);
  *  "preview": {"slot" (4294967295 for a library file), "file": string|null,
  *  "playing","paused","position","duration"}|null,
  *  "bank", "standby": index|null, "played": [slot],
- *  "watch_imports": number, "downloads": number, "missing_watch_folders": [path], "undo": label|null, "redo": label|null, "last": slot|null (most recently
+ *  "watch_imports": number, "duck": bool, "downloads": number, "missing_watch_folders": [path], "undo": label|null, "redo": label|null, "last": slot|null (most recently
  *  fired pad still playing), "single_play": [bank],
- *  "learning": "cue:N|stop_all|next_bank|prev_bank|rundown_go|fade_last"|null,
+ *  "learning": "cue:N|stop_all|next_bank|prev_bank|rundown_go|fade_last|duck"|null,
  *  "last_control": string|null, "midi_inputs": [string]|null (null = MIDI off),
  *  "osc_port": number|null, "remote_port": number|null, "dirty", "path",
  *  "outputs": [{"name","status":"running|on_backup|offline",
@@ -191,8 +191,19 @@ SbjStatus sbj_session_set_bank_defaults_json(const SbjSession *session, uint32_t
  * JSON, any of {"color": string|null, "gain": linear, "fade_in": s,
  * "fade_out": s|null, "loop": bool, "group": string|null, "output": index,
  * "duck": dB|null, "level_match": bool, "retrigger": "restart"|"stop"|"fade",
- * "play_mode": "bank"|"over"|"solo"}; left out = unchanged, null = clear.
+ * "play_mode": "bank"|"over"|"solo", "text_color": colour|null};
+ * left out = unchanged, null = clear.
  * `changed` (may be NULL) receives how many pads changed. */
+/* Show-wide live settings; fields left out stay, null clears:
+ * {"played_style": "off"|"dim"|"color"|"image", "played_image": path|null,
+ *  "text_color": colour|null, "duck": {"db": dB|null, "cutoff_hz": Hz|null,
+ *  "fade": s}, "stop_all_style": {"volume": bool, "cutoff_hz": Hz|null},
+ *  "space_action": "go"|"stop_all"|"fade_last"|"stop_last"|"pause_last"|
+ *  "duck"|"nothing", "stop_all_key": key|null, "duck_key": key|null}. */
+SbjStatus sbj_session_set_live_settings_json(const SbjSession *session, const char *json);
+/* Duck button: 0 off, 1 on, 2 toggle, 3 press, 4 release (a quick
+ * press+release toggles; a hold ducks while held). */
+SbjStatus sbj_session_duck(const SbjSession *session, int32_t action);
 SbjStatus sbj_session_bulk_edit_json(const SbjSession *session, int32_t bank, const char *json,
                                      uint32_t *changed);
 
@@ -253,7 +264,8 @@ SbjStatus sbj_session_set_osc_port(const SbjSession *session, uint16_t port);
  * (X-SBJ-PIN header); may be NULL when port is 0. */
 SbjStatus sbj_session_set_remote(const SbjSession *session, uint16_t port, const char *pin);
 /* Assign the next MIDI message to target: "cue:<slot>", "stop_all",
- * "next_bank", "prev_bank". NULL cancels. */
+ * "next_bank", "prev_bank", "rundown_go", "fade_last", "duck". NULL
+ * cancels. */
 SbjStatus sbj_session_learn_midi(const SbjSession *session, const char *target);
 SbjStatus sbj_session_clear_midi(const SbjSession *session, const char *target);
 

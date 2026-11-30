@@ -24,6 +24,13 @@
     background: var(--danger); color: white; border: 0; border-radius: 10px;
     font-weight: 700; font-size: 16px; padding: 12px 18px;
   }
+  #duck {
+    background: #3a3b42; color: white; border: 0; border-radius: 10px;
+    font-weight: 700; font-size: 13px; padding: 12px 12px; touch-action: none;
+    -webkit-user-select: none; user-select: none;
+  }
+  #duck.on { background: #e8a33d; color: #111; }
+  .pad.label { font-weight: 800; letter-spacing: 0.04em; cursor: default; }
   #fadelast {
     background: #3a3b42; color: white; border: 0; border-radius: 10px;
     font-weight: 700; font-size: 13px; padding: 12px 12px;
@@ -88,6 +95,7 @@
 <header>
   <h1 id="show">Sportsball Jukebox</h1>
   <span id="status">Connecting…</span>
+  <button id="duck" title="Tap to toggle, hold to duck while held">DUCK</button>
   <button id="fadelast" title="Fade out the last pad fired">FADE LAST</button>
   <button id="stopall">STOP ALL</button>
 </header>
@@ -128,6 +136,9 @@ let pin = load();
 function padColor(c) {
   return /^#[0-9a-f]{6}$/i.test(c || "") ? c : (COLORS[c] || COLORS.blue);
 }
+function textColor(c) {
+  return /^#[0-9a-f]{6}$/i.test(c || "") ? c : (COLORS[c] || c);
+}
 let state = null;
 let failures = 0;
 
@@ -154,6 +165,23 @@ document.getElementById("pin-input").addEventListener("keydown", (e) => {
 });
 document.getElementById("stopall").onclick = () => send("stopall");
 document.getElementById("fadelast").onclick = () => send("fadelast");
+// Duck: down ducks at once; up after a hold brings it back (push to
+// talk); a tap leaves it toggled. The app decides which from the timing.
+const duckButton = document.getElementById("duck");
+let duckHeld = false;
+duckButton.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  duckHeld = true;
+  send("duck/press");
+});
+const duckUp = () => {
+  if (!duckHeld) return;
+  duckHeld = false;
+  send("duck/release");
+};
+duckButton.addEventListener("pointerup", duckUp);
+duckButton.addEventListener("pointercancel", duckUp);
+duckButton.addEventListener("pointerleave", duckUp);
 document.getElementById("go").onclick = () => send("go");
 document.getElementById("rd-prev").onclick = () => send("rundown/prev");
 document.getElementById("rd-next-btn").onclick = () => send("rundown/next");
@@ -253,7 +281,7 @@ function renderPlaying() {
 function renderGrid() {
   const grid = document.getElementById("grid");
   const cols = Math.min(state.columns, window.innerWidth < 500 ? 3 : window.innerWidth < 900 ? 4 : state.columns);
-  const key = cols + "|" + state.pads.map((p) => p.slot + (p.assigned ? "a" : "")).join(",");
+  const key = cols + "|" + state.pads.map((p) => p.slot + (p.assigned ? (p.label ? "l" : "a") : "")).join(",");
   if (layout.grid !== key) {
     layout.grid = key;
     grid.style.gridTemplateColumns = "repeat(" + cols + ", 1fr)";
@@ -263,6 +291,10 @@ function renderGrid() {
       if (!p.assigned) {
         b.classList.add("empty");
         b.textContent = "Empty";
+        b.disabled = true;
+      } else if (p.label) {
+        b.classList.add("label");
+        b.appendChild(el("span", "title"));
         b.disabled = true;
       } else {
         b.appendChild(el("span", "title"));
@@ -277,8 +309,17 @@ function renderGrid() {
   state.pads.forEach((p, i) => {
     if (!p.assigned) return;
     const b = grid.children[i];
-    const usePlayed = p.played && !p.playing && state.played_color;
+    if (p.label) {
+      b.style.background = padColor(p.color);
+      b.style.color = p.text_color ? textColor(p.text_color) : "";
+      b.querySelector(".title").textContent = p.title;
+      return;
+    }
+    const style = state.played_style;
+    const usePlayed = p.played && !p.playing && style === "color" && state.played_color;
     b.style.background = p.playing ? "#2f9e4c" : padColor(usePlayed ? state.played_color : p.color);
+    b.style.opacity = p.played && !p.playing && (style === "dim" || style === "image") ? "0.45" : "";
+    b.style.color = p.text_color ? textColor(p.text_color) : "";
     b.classList.toggle("notready", !p.ready);
     b.classList.toggle("playing", p.playing);
     b.querySelector(".title").textContent = (p.played ? "✓ " : "") + p.title;
@@ -297,6 +338,7 @@ function refresh() {
   return api("GET", "state").then((s) => {
     state = s;
     failures = 0;
+    duckButton.classList.toggle("on", !!s.duck);
     document.getElementById("status").textContent = "Live";
     render();
   }).catch((e) => {

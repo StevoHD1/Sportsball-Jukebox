@@ -573,6 +573,7 @@ pub unsafe extern "C" fn sbj_session_status_json(session: *const SbjSession) -> 
                 "standby": session.standby(),
                 "played": session.played(),
                 "watch_imports": session.watch_imports(),
+                "duck": session.duck_active(),
                 "downloads": session.download_changes(),
                 "missing_watch_folders": session.missing_watch_folders(),
                 "undo": session.undo_label(),
@@ -1150,11 +1151,74 @@ pub unsafe extern "C" fn sbj_session_set_bank_defaults_json(
     }
 }
 
+/// Changes show-wide live settings from JSON; fields left out stay,
+/// `null` clears: `{"played_style": "off"|"dim"|"color"|"image",
+/// "played_image": path|null, "text_color": colour|null,
+/// "duck": {"db": dB|null, "cutoff_hz": Hz|null, "fade": s},
+/// "stop_all_style": {"volume": bool, "cutoff_hz": Hz|null},
+/// "space_action": "go"|"stop_all"|"fade_last"|"stop_last"|"pause_last"|
+/// "duck"|"nothing", "stop_all_key": key|null, "duck_key": key|null}`.
+///
+/// # Safety
+/// `session` must be null or a live session; `json` a valid string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sbj_session_set_live_settings_json(
+    session: *const SbjSession,
+    json: *const c_char,
+) -> SbjStatus {
+    // SAFETY: forwarded caller contract.
+    let settings: sbj_session::LiveSettings =
+        match unsafe { required_str(json, "json") }.and_then(|j| {
+            serde_json::from_str(j)
+                .map_err(|e| fail(SbjStatus::InvalidArgument, format!("bad settings: {e}")))
+        }) {
+            Ok(s) => s,
+            Err(status) => return status,
+        };
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_session(session, |s| {
+            session_status(s.lock().set_live_settings(settings))
+        })
+    }
+}
+
+/// The Duck button: 0 off, 1 on, 2 toggle, 3 press, 4 release (a press
+/// and release less than ~0.35 s apart toggle it; a longer hold ducks
+/// only while held). Status JSON "duck" says whether it's on.
+///
+/// # Safety
+/// `session` must be null or a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sbj_session_duck(session: *const SbjSession, action: i32) -> SbjStatus {
+    if !(0..=4).contains(&action) {
+        return fail(
+            SbjStatus::InvalidArgument,
+            format!("bad duck action {action}"),
+        );
+    }
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_session(session, |s| {
+            let mut session = s.lock();
+            match action {
+                0 => session.set_duck(false),
+                1 => session.set_duck(true),
+                2 => session.toggle_duck(),
+                3 => session.duck_press(),
+                _ => session.duck_release(),
+            }
+            SbjStatus::Ok
+        })
+    }
+}
+
 /// Changes chosen settings on every pad (`bank` < 0) or on one bank's
 /// pads. JSON: any of `{"color": string|null, "gain": linear,
 /// "fade_in": s, "fade_out": s|null, "loop": bool, "group": string|null,
 /// "output": index, "duck": dB|null, "level_match": bool,
-/// "retrigger": "restart"|"stop"|"fade", "play_mode": "bank"|"over"|"solo"}`;
+/// "retrigger": "restart"|"stop"|"fade", "play_mode": "bank"|"over"|"solo",
+/// "text_color": colour|null}`;
 /// fields left out are left alone, `null` clears. `changed` (may be null)
 /// receives how many pads changed.
 ///
@@ -1533,6 +1597,7 @@ fn parse_target(target: &str) -> Option<LearnTarget> {
         "prev_bank" => Some(LearnTarget::PrevBank),
         "rundown_go" => Some(LearnTarget::RundownGo),
         "fade_last" => Some(LearnTarget::FadeLast),
+        "duck" => Some(LearnTarget::Duck),
         other => other
             .strip_prefix("cue:")
             .and_then(|n| n.parse().ok())
@@ -1547,6 +1612,7 @@ fn target_name(target: LearnTarget) -> String {
         LearnTarget::PrevBank => "prev_bank".into(),
         LearnTarget::RundownGo => "rundown_go".into(),
         LearnTarget::FadeLast => "fade_last".into(),
+        LearnTarget::Duck => "duck".into(),
         LearnTarget::Cue(slot) => format!("cue:{slot}"),
     }
 }

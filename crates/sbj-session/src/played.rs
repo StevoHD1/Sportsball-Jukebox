@@ -49,7 +49,9 @@ impl<B: AudioBackend> Session<B> {
 
     /// Called whenever a pad starts.
     pub(crate) fn auto_mark_played(&mut self, slot: u32) {
-        if self.show.played_color.is_some() && self.show.mark_played {
+        if self.show.effective_played_style() != crate::show::PlayedStyle::Off
+            && self.show.mark_played
+        {
             self.played.insert(slot);
         }
     }

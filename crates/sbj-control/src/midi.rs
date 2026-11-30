@@ -32,6 +32,8 @@ mod imp {
                     move |_, bytes, _| {
                         if let Some(message) = MidiMessage::parse(bytes) {
                             sink(ControlMessage::Midi(message));
+                        } else if let Some(message) = MidiMessage::parse_release(bytes) {
+                            sink(ControlMessage::MidiRelease(message));
                         }
                     },
                     (),
