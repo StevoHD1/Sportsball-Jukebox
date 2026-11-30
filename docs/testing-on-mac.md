@@ -290,6 +290,16 @@ built-in speakers or headphones)
 - [ ] Show Settings → Played pads: try Dim, Fill with a colour (it covers
       a pad's picture) and Show a picture (choose one); mark pads played.
 - [ ] Drag a pad onto another: a ⇄ shows and they swap.
+- [ ] Pad editor → Tempo & FX → Speed 110 %: the pad plays faster at
+      the same pitch, and its time shows the new length. Fit To Time: type
+      0:30 for a 0:33 song; it lasts 30 s. Try an extreme value (50 % of
+      the length): a warning says it's limited.
+- [ ] Tempo & FX → Reverb: hear the room; the pad rings on past the end.
+- [ ] A song with a long ending (and a fade-out): save the pad, then
+      Tempo & FX → AutoLoop Tail → last 30 seconds. An "AutoLoop" marker
+      appears; save and play: it plays normally, then loops seamlessly
+      before the fade until you stop it. A song with no repeating ending
+      says no loop was found.
 - [ ] Watch Folders → File types: untick MP3 and drop an MP3 and a WAV
       into the folder: only the WAV is added. Text and video files are
       never added; MP4 only when ticked.

@@ -298,6 +298,12 @@ enum SpaceAction: String, Codable, CaseIterable {
     }
 }
 
+/// A pad's reverb (0–1 each).
+struct ReverbDoc: Codable, Equatable {
+    var mix: Float = 0.25
+    var size: Float = 0.5
+}
+
 /// A pad's three-band EQ.
 struct EqDoc: Codable, Equatable {
     var lowDb: Float = 0
@@ -647,6 +653,11 @@ struct CueDoc: Codable, Equatable {
     var textColor: String?
     /// A heading button with no sound.
     var label = false
+    /// Speed without changing pitch (1.1 = 10 % faster).
+    var tempo: Double?
+    /// Stretch or squeeze to exactly this many seconds (wins over tempo).
+    var fitSeconds: Double?
+    var reverb: ReverbDoc?
 
     /// Has a play mode or actions worth flagging on the pad.
     var hasActions: Bool { playMode != .bank || !onFire.isEmpty }
@@ -659,8 +670,9 @@ struct CueDoc: Codable, Equatable {
         case levelMatch = "level_match"
         case playMode = "play_mode"
         case onFire = "on_fire"
-        case eq, label
+        case eq, label, tempo, reverb
         case textColor = "text_color"
+        case fitSeconds = "fit_seconds"
     }
 
     var fadeOutSeconds: Double { fadeOut ?? 0.5 }
@@ -702,6 +714,9 @@ struct CueDoc: Codable, Equatable {
         eq = try c.decodeIfPresent(EqDoc.self, forKey: .eq)
         textColor = try c.decodeIfPresent(String.self, forKey: .textColor)
         label = try c.value(.label, or: false)
+        tempo = try c.decodeIfPresent(Double.self, forKey: .tempo)
+        fitSeconds = try c.decodeIfPresent(Double.self, forKey: .fitSeconds)
+        reverb = try c.decodeIfPresent(ReverbDoc.self, forKey: .reverb)
     }
 
     /// A playlist pad of the given files.

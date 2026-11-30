@@ -237,6 +237,25 @@ final class EngineSession: @unchecked Sendable {
         _ = sbj_session_duck(handle, action.rawValue)
     }
 
+    struct AutoLoopResult: Decodable {
+        var start: Double
+        var end: Double
+        var score: Double
+    }
+
+    /// SLOW: AutoLoop Tail for a pad as saved. nil = nothing loops well.
+    func autoLoop(slot: Int, window: Double) throws -> AutoLoopResult? {
+        guard let json = Engine.take(sbj_session_autoloop_json(handle, UInt32(clamping: slot), window)) else {
+            throw EngineFailure(code: 0, message: Engine.lastError())
+        }
+        return try? JSONDecoder().decode(AutoLoopResult.self, from: Data(json.utf8))
+    }
+
+    /// The speed a pad with tempo / Fit To Time plays at.
+    func cueSpeed(slot: Int) -> Double {
+        sbj_session_cue_speed(handle, UInt32(clamping: slot))
+    }
+
     func pauseLast() throws {
         try Engine.check(sbj_session_pause_last(handle))
     }

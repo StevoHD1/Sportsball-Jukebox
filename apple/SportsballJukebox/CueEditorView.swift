@@ -275,6 +275,9 @@ private struct EditorHeader: View {
                 EqButton(eq: $draft.eq)
                     .fixedSize()
 
+                EffectsButton(draft: $draft)
+                    .fixedSize()
+
                 if model.show.levelMatch != nil {
                     Toggle("Level-match", isOn: $draft.levelMatch)
                         .fixedSize()

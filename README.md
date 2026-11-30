@@ -34,6 +34,8 @@ support for several audio interfaces at once.
   and/or muffles it, Stop All with a volume fade and/or filter sweep, a
   choice of what Space does, per-pad EQ, title colours, label buttons
   and a choice of how played pads look;
+- per-pad tempo and Fit To Time (no pitch change), reverb, and AutoLoop
+  Tail, which finds a seamless loop near the end of a song;
 - pad actions: play over / solo per pad, and actions when a pad fires
   (stop others, fire or stop a pad, duck everything else, switch bank);
 - undo/redo, and Save With Audio for a portable show folder.
