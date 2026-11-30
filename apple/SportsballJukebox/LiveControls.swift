@@ -253,7 +253,7 @@ struct LiveControlsView: View {
                     }
                     HStack {
                         Text("Fade")
-                        SecondsField(value: $duckFade)
+                        FadeSecondsField(value: $duckFade)
                         Spacer()
                         Text("Key")
                         KeyRecorder(key: $duckKey)
@@ -270,7 +270,7 @@ struct LiveControlsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("Over")
-                        SecondsField(value: $stopFade)
+                        FadeSecondsField(value: $stopFade)
                         Toggle("fade the volume out", isOn: $stopVolume)
                     }
                     HStack {
@@ -385,7 +385,7 @@ struct FrequencySlider: View {
     }
 }
 
-struct SecondsField: View {
+struct FadeSecondsField: View {
     @Binding var value: Double
 
     var body: some View {
