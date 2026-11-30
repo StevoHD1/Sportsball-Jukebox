@@ -111,6 +111,10 @@ final class AppModel: ObservableObject {
     let session: EngineSession
     private var pollTask: Task<Void, Never>?
     private var activity: NSObjectProtocol?
+    private var keyMonitor: Any?
+    /// A KeyRecorder is waiting for a key: show keys are off.
+    var recordingKey = false
+    @Published var showingLiveControls = false
     private var tick = 0
     private var lastSave = Date.distantPast
     /// Durations and waveforms of loaded files, for the editor.
@@ -145,6 +149,10 @@ final class AppModel: ObservableObject {
         applyMIDI()
         applyOSC()
         applyRemote()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+            guard let self else { return event }
+            return self.handleKey(event) ? nil : event
+        }
 
         if let screenshots = ScreenshotDirector.fromArguments() {
             // Demo / documentation mode: open the given show, capture the
@@ -369,6 +377,23 @@ final class AppModel: ObservableObject {
             // Surface once; retried on the next change.
             alert = AlertMessage(title: "Autosave failed", message: error.localizedDescription)
         }
+    }
+
+    /// Runs an engine call, showing any error.
+    func reportError(_ action: () throws -> Void) {
+        report(action)
+    }
+
+    func refreshStatusNow() {
+        refreshStatus()
+    }
+
+    func setStopAllFade(_ seconds: Double) {
+        applySettings(
+            name: show.name, slots: show.slots, columns: show.columns, banks: show.banks,
+            stopAllFade: seconds, levelMatch: show.levelMatch, playedColor: show.playedColor,
+            markPlayed: show.markPlayed
+        )
     }
 
     func applySettings(

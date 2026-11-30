@@ -92,6 +92,25 @@ int main(void) {
     CHECK(sbj_session_bulk_edit_json(s, -1, "{\"loop\":true}", NULL) == SBJ_STATUS_OK);
     CHECK(sbj_session_bulk_edit_json(s, -1, "{\"output\":99}", NULL) != SBJ_STATUS_OK);
     CHECK(sbj_session_bulk_edit_json(s, -1, "nope", NULL) == SBJ_STATUS_INVALID_ARGUMENT);
+    CHECK(sbj_session_set_live_settings_json(
+              s, "{\"played_style\":\"dim\",\"duck\":{\"db\":-12,\"cutoff_hz\":800,\"fade\":0.5},"
+                 "\"stop_all_style\":{\"volume\":false,\"cutoff_hz\":300},\"space_action\":\"duck\"}")
+          == SBJ_STATUS_OK);
+    CHECK(sbj_session_set_live_settings_json(s, "{\"space_action\":\"jump\"}")
+          == SBJ_STATUS_INVALID_ARGUMENT);
+    CHECK(sbj_session_duck(s, 3) == SBJ_STATUS_OK);
+    CHECK(sbj_session_duck(s, 4) == SBJ_STATUS_OK);
+    char *ducked = sbj_session_status_json(s);
+    CHECK(ducked != NULL && strstr(ducked, "\"duck\":true") != NULL);
+    sbj_string_free(ducked);
+    CHECK(sbj_session_duck(s, 0) == SBJ_STATUS_OK);
+    CHECK(sbj_session_duck(s, 9) == SBJ_STATUS_INVALID_ARGUMENT);
+    CHECK(sbj_session_duck(NULL, 2) != SBJ_STATUS_OK);
+    CHECK(sbj_session_pause_last(s) == SBJ_STATUS_OK);
+    CHECK(sbj_session_pause_last(NULL) != SBJ_STATUS_OK);
+    CHECK(sbj_session_autoloop_json(s, 999, 15.0) == NULL);
+    CHECK(sbj_session_cue_speed(s, 0) == 1.0);
+    CHECK(sbj_session_cue_speed(NULL, 0) == 1.0);
     CHECK(sbj_session_set_bank_defaults_json(s, 0, NULL) == SBJ_STATUS_OK);
     CHECK(sbj_session_set_show_colors_json(s, "[{\"name\":\"Home\",\"value\":\"#c8102e\"}]", true)
           == SBJ_STATUS_OK);

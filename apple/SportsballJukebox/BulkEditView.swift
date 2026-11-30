@@ -12,6 +12,8 @@ struct BulkEditView: View {
 
     @State private var changeColour = false
     @State private var colour = ""  // "" = default
+    @State private var changeTextColour = false
+    @State private var textColour = ""  // "" = automatic
     @State private var changeVolume = false
     @State private var volumeDB = 0.0
     @State private var changeFadeIn = false
@@ -66,6 +68,21 @@ struct BulkEditView: View {
                     .frame(width: 140)
                     ColorPicker("Custom colour", selection: customColour, supportsOpacity: false)
                         .labelsHidden()
+                }
+                row("Text colour", $changeTextColour) {
+                    Picker("Text colour", selection: $textColour) {
+                        Text("Automatic").tag("")
+                        Text("White").tag("#FFFFFF")
+                        Text("Black").tag("#000000")
+                        ForEach(model.show.colors, id: \.self) { preset in
+                            Text(preset.name).tag(preset.value)
+                        }
+                        ForEach(PadColor.allCases, id: \.self) { c in
+                            Text(c.rawValue.capitalized).tag(c.rawValue)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 140)
                 }
                 row("Volume", $changeVolume) {
                     Slider(value: $volumeDB, in: -30...6, step: 0.5).frame(width: 160)
@@ -189,6 +206,7 @@ struct BulkEditView: View {
     private var changes: [String: Any] {
         var c: [String: Any] = [:]
         if changeColour { c["color"] = colour.isEmpty ? NSNull() : colour }
+        if changeTextColour { c["text_color"] = textColour.isEmpty ? NSNull() : textColour }
         if changeVolume { c["gain"] = pow(10, volumeDB / 20) }
         if changeFadeIn { c["fade_in"] = max(fadeIn, 0) }
         if changeFadeOut { c["fade_out"] = max(fadeOut, 0) }

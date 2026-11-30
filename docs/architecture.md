@@ -488,6 +488,72 @@ the pre-game check warns about steps on empty pads.
 - **Bank settings:** `bank_defaults` gives a bank its own settings for
   new pads, overriding `pad_defaults`
   (`effective_pad_defaults(bank)`). Removing a bank drops its settings.
+- **Live effects** (`sbj-engine/src/tone.rs`): each player has a
+  three-band EQ (low shelf, mid bell, high shelf). The EQ coefficients
+  are computed on the control thread and sent in. Each player also has a
+  low-pass filter whose cutoff sweeps exponentially, recomputing its
+  coefficients every 32 frames on the audio thread (arithmetic only). All
+  filter state is allocated with the engine.
+  - **The duck bus:** while ducked, duckable players (every pad; the
+    preview player is excluded) are mixed into a bus, which is turned
+    down and/or low-passed as one. Pads started while ducked are
+    therefore ducked too.
+  - **Styled Stop All:** each playing player fades its volume and/or
+    sweeps its own low-pass over the fade, then stops. With no volume
+    fade, a per-player countdown (`stop_after`) stops it. Stopping resets
+    the filter, so the next start is clean.
+- **Duck button** (`live.rs`): `duck_press` ducks at once;
+  `duck_release` after a hold of at least `DUCK_TAP` (0.35 s) un-ducks
+  (push to talk). A tap leaves it on, or turns it off if it was already
+  on.
+  - **Sources:** the app (header button and its key, mouse and key
+    up/down), MIDI (note-off or CC 0 arrive as
+    `ControlMessage::MidiRelease`; program changes toggle), OSC
+    (`/sbj/duck 1`/`0`, `/sbj/duck` toggles) and the remote's button
+    (`/api/duck/press`, `/release`).
+  - **Settings:** `duck` (dB and/or cutoff, and the fade) and
+    `stop_all_style`. `set_live_settings` also sets the played style
+    (`off`/`dim`/`color`/`image`, with `played_image`), the default
+    `text_color`, `space_action` and the Stop All / Duck keys (handled
+    by the app's key monitor).
+- **Label pads** (`CueDoc.label`): headings with a title and colours.
+  Firing them does nothing, nothing is loaded, and the pre-game check
+  ignores them.
+- **Tempo, Fit To Time and reverb** (`sbj-media/src/process.rs`,
+  `sbj-session/src/process.rs`): a pad with `tempo`, `fit_seconds` or
+  `reverb` is processed in four steps.
+  1. Its clips are rendered offline as they'd play (offsets, fades,
+     gains, level matching), using a one-player engine.
+  2. The render is time-stretched by WSOLA, which keeps the pitch: grains
+     of about 46 ms are each nudged by up to 12 ms to where they best
+     continue the previous one. Speed is limited to 0.5–2×; Fit To Time
+     sets it from the rendered length, and a fit beyond the limits is
+     clamped and reported as a pad problem.
+  3. Reverb is added: a Freeverb-style comb/all-pass reverb whose tail
+     extends the pad.
+  4. The result is cached per pad, keyed by the settings, clips, level
+     gains and rate, and plays as a single clip.
+
+  Markers are stored in the file's own time and divided by the speed
+  when the timeline is built, so changing the tempo keeps them on the
+  music. Playlists aren't processed. All of this runs on the control
+  side; the engine just plays a buffer.
+- **AutoLoop Tail** (`find_tail_loop`): over the last 15/30/60 s, it uses
+  10 ms frames of loudness and "brightness" (energy of the first
+  difference).
+  - **Fade-out:** the fade is located on loudness smoothed over 1 s (the
+    last point within 1.5 dB of the window's median, less 0.5 s).
+  - **Search:** for loop ends in the last second before the fade, and
+    every loop length of 3 s or more, it correlates the 3 s of music
+    before each end of the loop, with a slight preference for longer
+    loops.
+  - **Alignment:** the start is then shifted to the sample where the
+    waveform before it best matches the waveform before the end.
+  - **Result:** below a score of 0.75 it offers nothing; otherwise the
+    app adds an "AutoLoop" loop marker (infinite) that the operator can
+    adjust.
+- **Pause Last** (`pause_last`): pauses the last pad fired that's still
+  playing, or carries on the one it paused.
 - **Bulk edit** (`bulk.rs`): `bulk_edit(bank, PadChanges)` changes only
   the settings given, on every pad or on one bank's pads. The settings
   are colour, volume, fades, loop, group, output, duck, level match,
@@ -666,8 +732,9 @@ sounds at once. CI reruns this on every macOS build.
 - CI (`.github/workflows/ci.yml`): Linux runs fmt, clippy, tests and the C
   smoke test on every push. macOS runs tests, then builds a universal
   (arm64 + x86_64) ad-hoc-signed `Sportsball Jukebox.app`, zipped as a
-  downloadable artifact. It runs only on PRs, `main` and manual runs,
-  because macOS minutes cost 10× on private repos.
+  downloadable artifact, on every push, PR, tag and manual run (free,
+  as the repo is public). Manual runs on a branch also commit fresh
+  screenshots.
 - No Apple Developer account yet, so builds are ad-hoc signed, not
   notarized. See `docs/testing-on-mac.md` for opening them.
 

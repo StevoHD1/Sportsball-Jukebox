@@ -220,6 +220,46 @@ final class EngineSession: @unchecked Sendable {
         try Engine.check(sbj_session_save_with_audio(handle, url.path))
     }
 
+    // MARK: Live controls
+
+    /// Show-wide live settings (see sbj_session_set_live_settings_json);
+    /// NSNull clears a value.
+    func setLiveSettings(_ settings: [String: Any]) throws {
+        let data = try JSONSerialization.data(withJSONObject: settings)
+        try Engine.check(sbj_session_set_live_settings_json(handle, String(decoding: data, as: UTF8.self)))
+    }
+
+    enum DuckAction: Int32 {
+        case off = 0, on, toggle, press, release
+    }
+
+    func duck(_ action: DuckAction) {
+        _ = sbj_session_duck(handle, action.rawValue)
+    }
+
+    struct AutoLoopResult: Decodable {
+        var start: Double
+        var end: Double
+        var score: Double
+    }
+
+    /// SLOW: AutoLoop Tail for a pad as saved. nil = nothing loops well.
+    func autoLoop(slot: Int, window: Double) throws -> AutoLoopResult? {
+        guard let json = Engine.take(sbj_session_autoloop_json(handle, UInt32(clamping: slot), window)) else {
+            throw EngineFailure(code: 0, message: Engine.lastError())
+        }
+        return try? JSONDecoder().decode(AutoLoopResult.self, from: Data(json.utf8))
+    }
+
+    /// The speed a pad with tempo / Fit To Time plays at.
+    func cueSpeed(slot: Int) -> Double {
+        sbj_session_cue_speed(handle, UInt32(clamping: slot))
+    }
+
+    func pauseLast() throws {
+        try Engine.check(sbj_session_pause_last(handle))
+    }
+
     // MARK: Played marks
 
     func setPlayed(slot: Int, _ played: Bool) {

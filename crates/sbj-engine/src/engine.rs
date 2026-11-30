@@ -147,8 +147,24 @@ pub(crate) enum Command {
     FadeOutAndStop(PlayerId, Samples),
     StopAll {
         fade: Samples,
+        /// Fade the volume out (else play on at full volume and stop
+        /// at the end of the fade).
+        volume: bool,
+        /// Sweep a low-pass down to this cutoff over the fade (open = none).
+        cutoff_hz: f32,
     },
     SetMasterGain(f32),
+    /// EQ sections and whether any band is in use.
+    SetPlayerEq(PlayerId, [crate::tone::Biquad; 3], bool),
+    /// Whether the player goes through the duck bus (pads do; previews
+    /// don't).
+    SetDuckable(PlayerId, bool),
+    /// Duck bus: gain (linear) and low-pass cutoff, reached over `frames`.
+    SetDuck {
+        gain: f32,
+        cutoff_hz: f32,
+        frames: u32,
+    },
 }
 
 /// Heap objects the audio thread is done with, returned to be freed off the
@@ -361,7 +377,65 @@ impl Controller {
     /// Fades every playing player out over `fade` frames (0 = immediately)
     /// and stops them. The "panic" control.
     pub fn stop_all(&mut self, fade: Samples) -> Result<(), EngineError> {
-        self.send(Command::StopAll { fade })
+        self.send(Command::StopAll {
+            fade,
+            volume: true,
+            cutoff_hz: f32::INFINITY,
+        })
+    }
+
+    /// Stop All with a style: over `fade` frames, fade the volume out
+    /// (`volume`) and/or sweep a low-pass down to `cutoff_hz` (`None` =
+    /// no filter), then stop every player that was playing. With neither,
+    /// players stop (declicked) at the end of the fade.
+    pub fn stop_all_styled(
+        &mut self,
+        fade: Samples,
+        volume: bool,
+        cutoff_hz: Option<f32>,
+    ) -> Result<(), EngineError> {
+        self.send(Command::StopAll {
+            fade,
+            volume,
+            cutoff_hz: cutoff_hz.unwrap_or(f32::INFINITY),
+        })
+    }
+
+    /// Sets a player's three-band EQ (`None` or flat = off). Takes effect
+    /// straight away, even while playing.
+    pub fn set_player_eq(
+        &mut self,
+        player: PlayerId,
+        eq: Option<crate::Eq>,
+    ) -> Result<(), EngineError> {
+        let eq = eq.filter(|e| !e.is_flat());
+        let sections = eq.map_or([crate::tone::Biquad::IDENTITY; 3], |e| {
+            e.sections(self.config.sample_rate)
+        });
+        self.send_to(player, Command::SetPlayerEq(player, sections, eq.is_some()))
+    }
+
+    /// Whether a player is affected by [`Controller::set_duck`] (on by
+    /// default).
+    pub fn set_duckable(&mut self, player: PlayerId, duckable: bool) -> Result<(), EngineError> {
+        self.send_to(player, Command::SetDuckable(player, duckable))
+    }
+
+    /// Ducks every duckable player, including ones started later: their
+    /// mix is turned to `gain` (linear) and low-passed at `cutoff_hz`
+    /// (`None` = no filter), reached over `frames`. `set_duck(1.0, None,
+    /// n)` brings everything back.
+    pub fn set_duck(
+        &mut self,
+        gain: f32,
+        cutoff_hz: Option<f32>,
+        frames: u32,
+    ) -> Result<(), EngineError> {
+        self.send(Command::SetDuck {
+            gain: sanitize_gain(gain),
+            cutoff_hz: cutoff_hz.unwrap_or(f32::INFINITY),
+            frames,
+        })
     }
 
     /// Sets the master output gain (linear), smoothed to avoid clicks.

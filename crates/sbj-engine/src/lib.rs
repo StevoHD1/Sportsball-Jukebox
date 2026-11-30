@@ -20,6 +20,7 @@ mod buffer;
 mod engine;
 mod render;
 mod timeline;
+mod tone;
 
 pub use buffer::{AudioBuffer, BufferError};
 pub use engine::{Controller, Engine, EngineConfig, EngineError, Event, PlayerId};
@@ -28,6 +29,7 @@ pub use timeline::{
     Clip, Fade, FadeCurve, LoopCount, Marker, MarkerAction, MarkerId, Timeline, TimelineBuilder,
     TimelineError,
 };
+pub use tone::{Eq, LOWPASS_OPEN_HZ};
 
 /// A position or duration measured in sample frames.
 pub type Samples = u64;

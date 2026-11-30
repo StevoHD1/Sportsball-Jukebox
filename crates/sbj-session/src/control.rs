@@ -62,6 +62,27 @@ impl MidiMessage {
         })
     }
 
+    /// Parses a "release": note-off (or note-on with velocity 0) or a
+    /// control change with value 0. Used for hold-to-talk on the Duck
+    /// button.
+    pub fn parse_release(bytes: &[u8]) -> Option<Self> {
+        let status = *bytes.first()?;
+        let channel = (status & 0x0F) + 1;
+        let data = |i: usize| bytes.get(i).copied().filter(|b| *b < 0x80);
+        let (kind, number, value) = match status & 0xF0 {
+            0x80 => (MidiKind::Note, data(1)?, 0),
+            0x90 => (MidiKind::Note, data(1)?, data(2)?),
+            0xB0 => (MidiKind::Cc, data(1)?, data(2)?),
+            _ => return None,
+        };
+        (value == 0).then_some(Self {
+            kind,
+            number,
+            value,
+            channel,
+        })
+    }
+
     /// A trigger matching this message on this channel.
     pub fn trigger(&self) -> MidiTrigger {
         MidiTrigger {
@@ -83,6 +104,8 @@ pub enum OscArg {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ControlMessage {
     Midi(MidiMessage),
+    /// A note-off or CC 0 (see [`MidiMessage::parse_release`]).
+    MidiRelease(MidiMessage),
     Osc {
         address: String,
         args: Vec<OscArg>,
@@ -104,6 +127,8 @@ pub enum LearnTarget {
     RundownGo,
     /// Fade out the most recently fired pad still playing.
     FadeLast,
+    /// The Duck button.
+    Duck,
 }
 
 impl<B: AudioBackend> Session<B> {
@@ -140,6 +165,7 @@ impl<B: AudioBackend> Session<B> {
             LearnTarget::PrevBank => controls.prev_bank = trigger,
             LearnTarget::RundownGo => controls.rundown_go = trigger,
             LearnTarget::FadeLast => controls.fade_last = trigger,
+            LearnTarget::Duck => controls.duck = trigger,
             LearnTarget::Cue(slot) => {
                 if let Some(cue) = self.show.cues.iter_mut().find(|c| c.slot == slot) {
                     cue.midi = trigger;
@@ -152,19 +178,40 @@ impl<B: AudioBackend> Session<B> {
     /// Acts on a MIDI or OSC message. Errors (e.g. firing a pad whose
     /// output is down) are reported through [`Session::last_control`].
     pub fn handle_control(&mut self, message: ControlMessage) {
+        if let ControlMessage::MidiRelease(midi) = &message {
+            // Only the Duck button cares about releases.
+            if self
+                .show
+                .controls
+                .duck
+                .is_some_and(|t| t.matches(midi.kind, midi.number, midi.channel))
+                && self.learning.is_none()
+            {
+                self.duck_release();
+                self.last_control = Some(format!(
+                    "MIDI {} released → duck {}",
+                    midi.trigger().describe(),
+                    if self.duck_active() { "on" } else { "off" }
+                ));
+            }
+            return;
+        }
         self.log.source = match &message {
-            ControlMessage::Midi(_) => "midi",
+            ControlMessage::Midi(_) | ControlMessage::MidiRelease(_) => "midi",
             ControlMessage::Osc { .. } => "osc",
             ControlMessage::Remote { .. } => "remote",
         };
         let outcome = match &message {
             ControlMessage::Midi(midi) => self.handle_midi(*midi),
+            ControlMessage::MidiRelease(_) => None,
             ControlMessage::Osc { address, args } => self.handle_osc(address, args),
             ControlMessage::Remote { address } => self.handle_osc(address, &[]),
         };
         self.log.source = "operator";
         let source = match &message {
-            ControlMessage::Midi(m) => format!("MIDI {}", m.trigger().describe()),
+            ControlMessage::Midi(m) | ControlMessage::MidiRelease(m) => {
+                format!("MIDI {}", m.trigger().describe())
+            }
             ControlMessage::Osc { address, .. } => format!("OSC {address}"),
             ControlMessage::Remote { address } => format!("Remote {address}"),
         };
@@ -203,6 +250,18 @@ impl<B: AudioBackend> Session<B> {
         if matches(&controls.fade_last) {
             return Some(self.control_stop_last(true));
         }
+        if matches(&controls.duck) {
+            // Program changes have no release: they toggle.
+            if midi.kind == crate::MidiKind::Program {
+                self.toggle_duck();
+            } else {
+                self.duck_press();
+            }
+            return Some(format!(
+                "duck {}",
+                if self.duck_active() { "on" } else { "off" }
+            ));
+        }
         let slots: Vec<u32> = self
             .show
             .cues
@@ -222,6 +281,28 @@ impl<B: AudioBackend> Session<B> {
     }
 
     fn handle_osc(&mut self, address: &str, args: &[OscArg]) -> Option<String> {
+        // The Duck button: /sbj/duck 1 (press) and 0 (release) for hold to
+        // talk, no argument to toggle; /sbj/duck/on, /off, /toggle,
+        // /press, /release (the remote's button).
+        let lower = address.trim_matches('/').to_ascii_lowercase();
+        if lower == "sbj/duck" || lower.starts_with("sbj/duck/") {
+            let value = args.first().and_then(|a| match a {
+                OscArg::Int(i) => Some(*i != 0),
+                OscArg::Float(f) => Some(*f != 0.0),
+                _ => None,
+            });
+            match (lower.as_str(), value) {
+                ("sbj/duck", Some(true)) | ("sbj/duck/press", _) => self.duck_press(),
+                ("sbj/duck", Some(false)) | ("sbj/duck/release", _) => self.duck_release(),
+                ("sbj/duck/on", _) => self.set_duck(true),
+                ("sbj/duck/off", _) => self.set_duck(false),
+                _ => self.toggle_duck(),
+            }
+            return Some(format!(
+                "duck {}",
+                if self.duck_active() { "on" } else { "off" }
+            ));
+        }
         // Button release.
         if matches!(args.first(), Some(OscArg::Int(0)))
             || matches!(args.first(), Some(OscArg::Float(f)) if *f == 0.0)
@@ -352,6 +433,7 @@ impl<B: AudioBackend> Session<B> {
             LearnTarget::PrevBank => "Previous Bank".into(),
             LearnTarget::RundownGo => "Rundown GO".into(),
             LearnTarget::FadeLast => "Fade Last".into(),
+            LearnTarget::Duck => "Duck".into(),
             LearnTarget::Cue(slot) => match self.show.cue(slot) {
                 Some(c) if !c.title.is_empty() => format!("\"{}\"", c.title),
                 _ => {

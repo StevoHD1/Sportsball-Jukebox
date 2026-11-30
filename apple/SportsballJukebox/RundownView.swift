@@ -112,9 +112,9 @@ private struct StandbyPanel: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.green)
                 .controlSize(.large)
-                .keyboardShortcut(.space, modifiers: [])
+                // Space is handled by AppModel.handleKey (it can be changed).
                 .disabled(standbyItem == nil)
-                .help("Fire the standby step (Space)")
+                .help(model.show.spaceAction == .go ? "Fire the standby step (Space)" : "Fire the standby step")
                 .accessibilityLabel("GO: \(title)")
             }
         }

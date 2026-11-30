@@ -139,6 +139,25 @@ pub struct Show {
     /// Folders whose new audio files are added to the library.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub watch_folders: Vec<crate::WatchFolder>,
+    /// How played pads look; `None` = `color` if `played_color` is set,
+    /// else `off` (shows from before the setting existed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub played_style: Option<PlayedStyle>,
+    /// The picture played pads show with the `image` style.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub played_image: Option<String>,
+    /// Default title colour for pads; `None` = automatic contrast.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_color: Option<String>,
+    /// The Duck button.
+    #[serde(default, skip_serializing_if = "is_default_duck")]
+    pub duck: DuckSettings,
+    /// How Stop All ends things.
+    #[serde(default, skip_serializing_if = "is_default_stop_all")]
+    pub stop_all_style: StopAllStyle,
+    /// What the space bar does.
+    #[serde(default, skip_serializing_if = "is_default_space")]
+    pub space_action: SpaceAction,
     /// Pages (banks) with their own settings for new pads, overriding
     /// `pad_defaults`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -286,6 +305,16 @@ pub struct ControlsDoc {
     /// Fade out the most recently fired pad still playing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fade_last: Option<MidiTrigger>,
+    /// The Duck button (hold a note or CC to talk, tap to toggle).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duck: Option<MidiTrigger>,
+    /// Keyboard key for Stop All (the app's key name, e.g. "escape");
+    /// `None` = Escape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_all_key: Option<String>,
+    /// Keyboard key for the Duck button; `None` = none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duck_key: Option<String>,
 }
 
 /// One step of the game rundown: a pad to fire, or a note (e.g.
@@ -326,6 +355,12 @@ impl Default for Show {
             played_color: None,
             watch_folders: Vec::new(),
             bank_defaults: Vec::new(),
+            played_style: None,
+            played_image: None,
+            text_color: None,
+            duck: DuckSettings::default(),
+            stop_all_style: StopAllStyle::default(),
+            space_action: SpaceAction::Go,
             library_output: None,
             mark_played: true,
         }
@@ -433,6 +468,171 @@ pub struct CueDoc {
     /// Actions run, in order, each time the pad starts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_fire: Vec<FireAction>,
+    /// Three-band EQ; `None` = flat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eq: Option<EqDoc>,
+    /// Title colour ("#RRGGBB" or a colour name); `None` = the show's
+    /// default (automatic contrast if that's unset too).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_color: Option<String>,
+    /// A label button (a section heading such as "WALK-UPS"): a title and
+    /// colours, no sound. Firing it does nothing.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub label: bool,
+    /// Playback speed without changing pitch (1.1 = 10 % faster), 0.5–2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tempo: Option<f64>,
+    /// Stretch or squeeze the pad to exactly this many seconds (wins over
+    /// `tempo`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit_seconds: Option<f64>,
+    /// Reverb; `None` = dry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reverb: Option<ReverbDoc>,
+}
+
+/// A pad's reverb: `mix` 0–1 (how much reverb), `size` 0–1 (room to hall).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ReverbDoc {
+    #[serde(default = "default_reverb_mix")]
+    pub mix: f32,
+    #[serde(default = "default_reverb_size")]
+    pub size: f32,
+}
+
+fn default_reverb_mix() -> f32 {
+    0.25
+}
+
+fn default_reverb_size() -> f32 {
+    0.5
+}
+
+/// A pad's three-band EQ (dB; frequencies in Hz).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct EqDoc {
+    #[serde(default)]
+    pub low_db: f32,
+    #[serde(default)]
+    pub mid_db: f32,
+    #[serde(default = "default_mid_hz")]
+    pub mid_hz: f32,
+    #[serde(default)]
+    pub high_db: f32,
+}
+
+fn default_mid_hz() -> f32 {
+    1_000.0
+}
+
+impl Default for EqDoc {
+    fn default() -> Self {
+        Self {
+            low_db: 0.0,
+            mid_db: 0.0,
+            mid_hz: default_mid_hz(),
+            high_db: 0.0,
+        }
+    }
+}
+
+impl EqDoc {
+    /// The engine's EQ (`None` when flat).
+    pub fn engine(&self) -> Option<sbj_engine::Eq> {
+        let eq = sbj_engine::Eq {
+            low_db: self.low_db,
+            mid_db: self.mid_db,
+            mid_hz: self.mid_hz,
+            high_db: self.high_db,
+            ..sbj_engine::Eq::default()
+        };
+        (!eq.is_flat()).then_some(eq)
+    }
+}
+
+/// How played pads look.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayedStyle {
+    /// Only a ✓, and pads aren't marked when they fire.
+    #[default]
+    Off,
+    /// Dimmed (picture and all) with a ✓.
+    Dim,
+    /// Filled with `played_color` (covering any picture) with a ✓.
+    Color,
+    /// Showing `played_image` instead of the pad's picture or colour.
+    Image,
+}
+
+/// The Duck button: what happens to everything playing (including pads
+/// fired while it's on) while it's on.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct DuckSettings {
+    /// Turn down by this many dB (negative); `None` = no volume change.
+    #[serde(default = "default_duck_db")]
+    pub db: Option<f32>,
+    /// Low-pass ("muffle") at this cutoff, Hz; `None` = no filter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutoff_hz: Option<f32>,
+    /// Seconds to go down and come back.
+    #[serde(default = "default_duck_fade")]
+    pub fade: f64,
+}
+
+fn default_duck_db() -> Option<f32> {
+    Some(-12.0)
+}
+
+fn default_duck_fade() -> f64 {
+    0.5
+}
+
+impl Default for DuckSettings {
+    fn default() -> Self {
+        Self {
+            db: default_duck_db(),
+            cutoff_hz: None,
+            fade: default_duck_fade(),
+        }
+    }
+}
+
+/// How Stop All ends things (over the show's `stop_all_fade`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct StopAllStyle {
+    /// Fade the volume out.
+    #[serde(default = "yes")]
+    pub volume: bool,
+    /// Sweep a low-pass down to this cutoff, Hz; `None` = no filter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutoff_hz: Option<f32>,
+}
+
+impl Default for StopAllStyle {
+    fn default() -> Self {
+        Self {
+            volume: true,
+            cutoff_hz: None,
+        }
+    }
+}
+
+/// What the space bar does (the app's choice; saved with the show).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpaceAction {
+    /// GO on the rundown.
+    #[default]
+    Go,
+    StopAll,
+    FadeLast,
+    StopLast,
+    /// Pause or carry on the most recently fired pad.
+    PauseLast,
+    /// The Duck button (tap to toggle, hold to talk).
+    Duck,
+    Nothing,
 }
 
 /// How a pad treats its bank's Multiplay setting.
@@ -531,6 +731,18 @@ pub struct PlaylistDoc {
     pub crossfade: f64,
 }
 
+fn is_default_duck(d: &DuckSettings) -> bool {
+    *d == DuckSettings::default()
+}
+
+fn is_default_stop_all(s: &StopAllStyle) -> bool {
+    *s == StopAllStyle::default()
+}
+
+fn is_default_space(s: &SpaceAction) -> bool {
+    *s == SpaceAction::Go
+}
+
 fn yes() -> bool {
     true
 }
@@ -581,7 +793,22 @@ impl CueDoc {
             level_match: true,
             play_mode: PlayMode::Bank,
             on_fire: Vec::new(),
+            eq: None,
+            text_color: None,
+            label: false,
+            tempo: None,
+            fit_seconds: None,
+            reverb: None,
         }
+    }
+
+    /// Has tempo, Fit To Time or reverb (playlists don't).
+    pub fn is_processed(&self) -> bool {
+        self.playlist.is_none()
+            && !self.label
+            && (self.fit_seconds.is_some_and(|s| s > 0.0)
+                || self.tempo.is_some_and(|t| (t - 1.0).abs() > 1e-4)
+                || self.reverb.is_some_and(|r| r.mix > 0.0))
     }
 
     /// Every audio file the cue uses.
@@ -796,6 +1023,15 @@ impl fmt::Display for ShowError {
 impl std::error::Error for ShowError {}
 
 impl Show {
+    /// How played pads look (see `played_style`).
+    pub fn effective_played_style(&self) -> PlayedStyle {
+        self.played_style.unwrap_or(if self.played_color.is_some() {
+            PlayedStyle::Color
+        } else {
+            PlayedStyle::Off
+        })
+    }
+
     pub fn from_json(json: &str) -> Result<Self, ShowError> {
         let value: serde_json::Value =
             serde_json::from_str(json).map_err(|e| ShowError::Parse(e.to_string()))?;

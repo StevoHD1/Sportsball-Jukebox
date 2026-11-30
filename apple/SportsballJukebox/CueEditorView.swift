@@ -254,6 +254,9 @@ private struct EditorHeader: View {
                     .labelsHidden()
                     .help("Any colour")
                 PictureButton(draft: $draft)
+                TextColourMenu(value: draft.textColor) { draft.textColor = $0 }
+                    .fixedSize()
+                    .help("The title's colour; Automatic picks black or white for contrast")
             }
 
             HStack(spacing: 20) {
@@ -267,6 +270,12 @@ private struct EditorHeader: View {
                 }
 
                 Toggle("Loop", isOn: $draft.loop)
+                    .fixedSize()
+
+                EqButton(eq: $draft.eq)
+                    .fixedSize()
+
+                EffectsButton(draft: $draft)
                     .fixedSize()
 
                 if model.show.levelMatch != nil {

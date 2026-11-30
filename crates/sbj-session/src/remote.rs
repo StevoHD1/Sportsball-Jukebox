@@ -48,6 +48,16 @@ impl<B: AudioBackend> Session<B> {
             let Some(cue) = self.show.cue(slot) else {
                 return Some(json!({"slot": slot, "assigned": false}));
             };
+            if cue.label {
+                return Some(json!({
+                    "slot": slot,
+                    "assigned": true,
+                    "label": true,
+                    "title": cue.title,
+                    "color": cue.color.as_deref().unwrap_or("gray"),
+                    "text_color": cue.text_color.as_ref().or(self.show.text_color.as_ref()),
+                }));
+            }
             let playlist = cue.playlist.as_ref().filter(|p| !p.items.is_empty());
             let line = match playlist {
                 Some(p) => match state.item.and_then(|i| p.items.get(i as usize)) {
@@ -85,6 +95,7 @@ impl<B: AudioBackend> Session<B> {
                 "progress": progress,
                 "remaining": remaining,
                 "played": self.played.contains(&slot),
+                "text_color": cue.text_color.as_ref().or(self.show.text_color.as_ref()),
             }))
         };
 
@@ -135,6 +146,8 @@ impl<B: AudioBackend> Session<B> {
             "playing": playing,
             "last_control": self.last_control,
             "played_color": self.show.played_color,
+            "played_style": self.show.effective_played_style(),
+            "duck": self.duck_active(),
             "last": self.last_playing().and_then(|slot| self.show.cue(slot)).map(|c| c.title.clone()),
         })
     }
@@ -164,6 +177,10 @@ impl<B: AudioBackend> Session<B> {
             ("POST", [verb @ ("fadelast" | "stoplast")]) => format!("/sbj/{verb}"),
             ("POST", ["rundown", dir @ ("next" | "prev")]) => format!("/sbj/rundown/{dir}"),
             ("POST", ["stopall"]) => "/sbj/stopall".into(),
+            ("POST", ["duck"]) => "/sbj/duck/toggle".into(),
+            ("POST", ["duck", verb @ ("press" | "release" | "on" | "off")]) => {
+                format!("/sbj/duck/{verb}")
+            }
             ("POST", ["stopall", "now"]) => "/sbj/stopall/now".into(),
             ("POST", ["bank", n]) => format!("/sbj/bank/{n}"),
             (_, _) => return Err(RemoteError::new(404, "not found")),

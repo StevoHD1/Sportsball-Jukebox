@@ -91,6 +91,10 @@ struct ContentView: View {
             GameLogView()
                 .environmentObject(model)
         }
+        .sheet(isPresented: $model.showingLiveControls) {
+            LiveControlsView()
+                .environmentObject(model)
+        }
         .sheet(isPresented: $model.showingBulkEdit) {
             BulkEditView()
                 .environmentObject(model)
@@ -269,6 +273,8 @@ private struct HeaderBar: View {
             .help(model.lastPad.map { "Stop \"\($0.title)\", the last pad fired (⌥Esc)" }
                 ?? "Stop the last pad fired (⌥Esc)")
 
+            DuckButton()
+
             Button(role: .destructive) {
                 model.stopAll()
             } label: {
@@ -278,8 +284,8 @@ private struct HeaderBar: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(.red)
-            .keyboardShortcut(.escape, modifiers: [])
-            .help("Fade out everything (Esc)")
+            // The key is handled by AppModel.handleKey (it can be changed).
+            .help("Stop everything (\(KeyName.display(model.show.controls.stopAllKey ?? "escape")))")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

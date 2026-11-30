@@ -64,6 +64,13 @@ pub struct PadChanges {
     pub retrigger: Option<Retrigger>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub play_mode: Option<PlayMode>,
+    /// Title colour; null = the show's default.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub text_color: Option<Option<String>>,
 }
 
 impl PadChanges {
@@ -105,6 +112,9 @@ impl PadChanges {
         }
         if let Some(play_mode) = self.play_mode {
             cue.play_mode = play_mode;
+        }
+        if let Some(text_color) = &self.text_color {
+            cue.text_color.clone_from(text_color);
         }
         *cue != before
     }

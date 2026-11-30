@@ -97,13 +97,20 @@ impl<B: AudioBackend> Session<B> {
             }
             None => {
                 let audio = self.audio_at_rate(&cue, rate);
+                let (built, audio) = self.timeline_inputs(&cue, rate, audio);
                 // Markers never act on other pads from the preview player.
                 show::cue_timeline(
-                    &cue,
+                    &built,
                     rate,
                     &audio,
                     &|_| show::PadTarget::Elsewhere,
-                    &|file| self.level_gain(&cue, file),
+                    &|file| {
+                        if file == crate::process::PROCESSED {
+                            1.0
+                        } else {
+                            self.level_gain(&cue, file)
+                        }
+                    },
                 )
                 .0
             }
@@ -117,6 +124,8 @@ impl<B: AudioBackend> Session<B> {
         live.controller.load(PREVIEW_PLAYER, timeline)?;
         live.controller.set_route(PREVIEW_PLAYER, 0, 0)?;
         live.controller.set_player_gain(PREVIEW_PLAYER, cue.gain)?;
+        live.controller
+            .set_player_eq(PREVIEW_PLAYER, cue.eq.and_then(|e| e.engine()))?;
         live.controller.play(PREVIEW_PLAYER)?;
         self.previewing = Some((slot, output));
         Ok(())
@@ -183,6 +192,7 @@ impl<B: AudioBackend> Session<B> {
         live.controller.load(PREVIEW_PLAYER, timeline)?;
         live.controller.set_route(PREVIEW_PLAYER, 0, 0)?;
         live.controller.set_player_gain(PREVIEW_PLAYER, 1.0)?;
+        live.controller.set_player_eq(PREVIEW_PLAYER, None)?;
         live.controller.play(PREVIEW_PLAYER)?;
         self.previewing = Some((FILE_PREVIEW, output));
         self.previewing_file = Some(file.to_string());

@@ -119,6 +119,33 @@ fn process_never_allocates_or_frees() {
                 c.set_player_gain_over(P, 0.2, 5_000).unwrap();
                 c.release(P).unwrap();
             }
+            175 => {
+                // EQ, the duck bus (gain and sweeping low-pass) and a
+                // styled Stop All that sweeps a filter without fading.
+                c.set_player_eq(
+                    P,
+                    Some(sbj_engine::Eq {
+                        low_db: -6.0,
+                        mid_db: 3.0,
+                        high_db: -3.0,
+                        ..sbj_engine::Eq::default()
+                    }),
+                )
+                .unwrap();
+                c.set_duckable(PlayerId(3), false).unwrap();
+                c.load(PlayerId(3), busy.clone()).unwrap();
+                c.restart(PlayerId(3)).unwrap();
+                c.set_duck(0.25, Some(400.0), 3_000).unwrap();
+            }
+            185 => {
+                c.set_duck(1.0, None, 3_000).unwrap();
+                c.stop_all_styled(3_000, false, Some(300.0)).unwrap();
+            }
+            190 => {
+                c.restart(P).unwrap();
+                c.set_player_eq(P, None).unwrap();
+                c.stop_all_styled(2_000, true, Some(500.0)).unwrap();
+            }
             _ => {}
         }
         let frames = [256, 2048, 1, 333][i % 4];

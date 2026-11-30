@@ -67,6 +67,38 @@ impl<B: AudioBackend> Session<B> {
         Ok(Some(slot))
     }
 
+    /// Pauses the most recently fired pad still playing, or carries on the
+    /// pad this paused last. Returns the pad and whether it's now paused.
+    pub fn pause_last(&mut self) -> Result<Option<(u32, bool)>> {
+        if let Some((slot, players)) = self.paused_last.take() {
+            if let Ok((live, _)) = self.live_for(slot) {
+                for player in players {
+                    live.controller.play(player)?;
+                }
+                return Ok(Some((slot, false)));
+            }
+        }
+        let Some(slot) = self.last_playing() else {
+            return Ok(None);
+        };
+        let (live, _) = self.live_for(slot)?;
+        let players: Vec<sbj_engine::PlayerId> =
+            [sbj_engine::PlayerId(slot), crate::playlist::player_b(slot)]
+                .into_iter()
+                .filter(|&p| live.controller.is_playing(p))
+                .collect();
+        for &player in &players {
+            live.controller.pause(player)?;
+        }
+        self.paused_last = Some((slot, players));
+        Ok(Some((slot, true)))
+    }
+
+    /// The pad [`Session::pause_last`] paused, if it's still paused.
+    pub fn paused_pad(&self) -> Option<u32> {
+        self.paused_last.as_ref().map(|(slot, _)| *slot)
+    }
+
     /// Multiplay on (the default): pads in the bank play over each other.
     /// Off (single-play): firing a pad fades out the bank's other pads.
     pub fn set_bank_multiplay(&mut self, bank: u32, multiplay: bool) {

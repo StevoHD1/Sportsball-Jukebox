@@ -44,11 +44,15 @@ mod rundown;
 mod transport;
 pub use diagnostics::EventEntry;
 mod bulk;
+mod live;
+mod process;
 mod undo;
 mod watch;
 pub use bulk::PadChanges;
 pub use collect::CollectPlan;
 pub use library::LibraryEntry;
+pub use live::{DUCK_TAP, LiveSettings};
+pub use process::AutoLoop;
 pub use remote::RemoteError;
 pub use watch::{AUDIO_EXTENSIONS, WATCH_DEFAULT_TYPES, WatchFolder, is_online_only};
 
@@ -61,9 +65,10 @@ pub use control::{ControlMessage, LearnTarget, MidiMessage};
 pub use preflight::{Check, CheckLevel, Preflight};
 pub use show::{
     ActionDoc, ActionKind, BankDefaults, ClipDoc, ControlsDoc, CueDoc, CueProblem, CurveDoc,
-    DEFAULT_FADE_OUT, DeviceRef, FireAction, FireActionKind, MAX_PADS_PER_BANK, MAX_SLOTS,
-    MarkerDoc, MidiKind, MidiTrigger, OutputDoc, PadDefaults, PadTarget, PlayMode, PlaylistDoc,
-    Retrigger, RouteDoc, RundownItem, Show, ShowColor, ShowError, TargetDoc,
+    DEFAULT_FADE_OUT, DeviceRef, DuckSettings, EqDoc, FireAction, FireActionKind,
+    MAX_PADS_PER_BANK, MAX_SLOTS, MarkerDoc, MidiKind, MidiTrigger, OutputDoc, PadDefaults,
+    PadTarget, PlayMode, PlayedStyle, PlaylistDoc, Retrigger, ReverbDoc, RouteDoc, RundownItem,
+    Show, ShowColor, ShowError, SpaceAction, StopAllStyle, TargetDoc,
 };
 
 /// How often to retry an output whose devices are all unavailable.
@@ -359,6 +364,12 @@ pub struct Session<B: AudioBackend> {
     retry_interval: Duration,
     /// Watch folder scanning (see `watch`).
     watch: watch::WatchState,
+    /// The Duck button.
+    duck: live::DuckState,
+    /// The pad (and its players) Pause Last paused.
+    paused_last: Option<(u32, Vec<PlayerId>)>,
+    /// Processed audio for pads with tempo, Fit To Time or reverb.
+    processed: HashMap<u32, process::Processed>,
     downloads: watch::Downloads,
     watch_interval: Duration,
     /// Override for the engine's declick length (tests use 0).
@@ -417,6 +428,9 @@ impl<B: AudioBackend> Session<B> {
             master_gain: 1.0,
             retry_interval: DEFAULT_RETRY_INTERVAL,
             watch: watch::WatchState::default(),
+            duck: live::DuckState::default(),
+            paused_last: None,
+            processed: HashMap::new(),
             downloads: watch::Downloads::default(),
             watch_interval: watch::DEFAULT_WATCH_INTERVAL,
             declick_seconds: None,
@@ -491,6 +505,9 @@ impl<B: AudioBackend> Session<B> {
         self.learning = None;
         self.dirty = false;
         self.played.clear();
+        self.duck = live::DuckState::default();
+        self.paused_last = None;
+        self.processed.clear();
         self.reset_watch();
         self.reset_undo();
         self.outputs = (0..self.show.outputs.len())
@@ -838,6 +855,8 @@ impl<B: AudioBackend> Session<B> {
                     let output = &mut self.outputs[index];
                     output.live = Some(live);
                     output.on_backup = is_backup;
+                    // Previews aren't ducked; a duck that's on applies.
+                    self.apply_duck_to(index, false);
                     self.log_event(
                         "info",
                         "device",
@@ -950,8 +969,12 @@ impl<B: AudioBackend> Session<B> {
         }
         self.playlists.remove(&slot);
         let Some(cue) = self.show.cue(slot).cloned() else {
+            self.processed.remove(&slot);
             return;
         };
+        if cue.label {
+            return; // a heading: nothing to load
+        }
         let index = self.output_index(&cue);
         if cue.output as usize != index {
             self.problems.push(CueProblem {
@@ -980,12 +1003,19 @@ impl<B: AudioBackend> Session<B> {
             return;
         };
         let audio = self.audio_at_rate(&cue, rate);
+        let (built, audio) = self.timeline_inputs(&cue, rate, audio);
         let (timeline, problems) = show::cue_timeline(
-            &cue,
+            &built,
             rate,
             &audio,
             &|pad| self.pad_target(&cue, pad),
-            &|file| self.level_gain(&cue, file),
+            &|file| {
+                if file == process::PROCESSED {
+                    1.0
+                } else {
+                    self.level_gain(&cue, file)
+                }
+            },
         );
         for mut problem in problems {
             // Say why a file is missing when we know.
@@ -1024,7 +1054,11 @@ impl<B: AudioBackend> Session<B> {
             .controller
             .load(player, timeline)
             .and_then(|()| live.controller.set_route(player, first, count))
-            .and_then(|()| live.controller.set_player_gain(player, cue.gain * duck));
+            .and_then(|()| live.controller.set_player_gain(player, cue.gain * duck))
+            .and_then(|()| {
+                live.controller
+                    .set_player_eq(player, cue.eq.and_then(|e| e.engine()))
+            });
         match loaded {
             Ok(()) => {
                 self.loaded.insert(
@@ -1043,7 +1077,11 @@ impl<B: AudioBackend> Session<B> {
     }
 
     /// The cue's clip audio converted to `rate`; failures become problems.
-    fn audio_at_rate(&mut self, cue: &CueDoc, rate: u32) -> HashMap<String, Arc<AudioBuffer>> {
+    pub(crate) fn audio_at_rate(
+        &mut self,
+        cue: &CueDoc,
+        rate: u32,
+    ) -> HashMap<String, Arc<AudioBuffer>> {
         let mut audio = HashMap::new();
         for clip in &cue.clips {
             if let Some(sound) = self.library.get_mut(&clip.file) {
@@ -1324,9 +1362,12 @@ impl<B: AudioBackend> Session<B> {
     /// Stops everything on every output.
     pub fn stop_all(&mut self, fade_seconds: f64) -> Result<()> {
         self.recent_fires.clear();
+        self.paused_last = None;
+        let style = self.show.stop_all_style;
         for live in self.outputs.iter_mut().filter_map(|o| o.live.as_mut()) {
             let fade = seconds_to_samples(fade_seconds, live.config.sample_rate);
-            live.controller.stop_all(fade)?;
+            live.controller
+                .stop_all_styled(fade, style.volume, style.cutoff_hz)?;
         }
         Ok(())
     }

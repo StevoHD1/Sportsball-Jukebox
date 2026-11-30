@@ -46,6 +46,20 @@ struct ShowDoc: Codable, Equatable {
     var markPlayed = true
     /// Folders whose new audio files are added to the library.
     var watchFolders: [WatchFolder] = []
+    /// How played pads look (nil: a colour if `playedColor` is set).
+    var playedStyle: PlayedStyle?
+    /// Picture played pads show with the image style.
+    var playedImage: String?
+    /// Default title colour; nil = automatic.
+    var textColor: String?
+    var duck = DuckSettings()
+    var stopAllStyle = StopAllStyle()
+    var spaceAction = SpaceAction.go
+
+    var effectivePlayedStyle: PlayedStyle {
+        playedStyle ?? (playedColor != nil ? .color : .off)
+    }
+
     /// Banks with their own settings for new pads.
     var bankDefaults: [BankDefaults] = []
     /// Where the library's player plays; nil = the preview output.
@@ -81,6 +95,12 @@ struct ShowDoc: Codable, Equatable {
         case markPlayed = "mark_played"
         case watchFolders = "watch_folders"
         case bankDefaults = "bank_defaults"
+        case playedStyle = "played_style"
+        case playedImage = "played_image"
+        case textColor = "text_color"
+        case duck
+        case stopAllStyle = "stop_all_style"
+        case spaceAction = "space_action"
         case libraryOutput = "library_output"
     }
 
@@ -114,6 +134,12 @@ struct ShowDoc: Codable, Equatable {
         markPlayed = try c.value(.markPlayed, or: true)
         watchFolders = try c.value(.watchFolders, or: [])
         bankDefaults = try c.value(.bankDefaults, or: [])
+        playedStyle = try c.decodeIfPresent(PlayedStyle.self, forKey: .playedStyle)
+        playedImage = try c.decodeIfPresent(String.self, forKey: .playedImage)
+        textColor = try c.decodeIfPresent(String.self, forKey: .textColor)
+        duck = try c.value(.duck, or: DuckSettings())
+        stopAllStyle = try c.value(.stopAllStyle, or: StopAllStyle())
+        spaceAction = try c.value(.spaceAction, or: .go)
         libraryOutput = try c.decodeIfPresent(Int.self, forKey: .libraryOutput)
         outputs = try c.value(.outputs, or: outputs)
         cues = try c.value(.cues, or: cues)
@@ -158,6 +184,10 @@ struct ControlsDoc: Codable, Equatable {
     var prevBank: MidiTrigger?
     var rundownGo: MidiTrigger?
     var fadeLast: MidiTrigger?
+    var duck: MidiTrigger?
+    /// Key names (see `KeyName`); nil = Escape for Stop All, none for Duck.
+    var stopAllKey: String?
+    var duckKey: String?
 
     enum CodingKeys: String, CodingKey {
         case stopAll = "stop_all"
@@ -165,7 +195,140 @@ struct ControlsDoc: Codable, Equatable {
         case prevBank = "prev_bank"
         case rundownGo = "rundown_go"
         case fadeLast = "fade_last"
+        case duck
+        case stopAllKey = "stop_all_key"
+        case duckKey = "duck_key"
     }
+}
+
+/// How played pads look.
+enum PlayedStyle: String, Codable, CaseIterable {
+    case off, dim, color, image
+
+    var label: String {
+        switch self {
+        case .off: return "Just a ✓"
+        case .dim: return "Dim the pad"
+        case .color: return "Fill with a colour"
+        case .image: return "Show a picture"
+        }
+    }
+}
+
+/// The Duck button's effect.
+struct DuckSettings: Codable, Equatable {
+    /// dB (negative); nil = no volume change.
+    var db: Float? = -12
+    /// Low-pass cutoff, Hz; nil = no filter.
+    var cutoffHz: Float?
+    var fade: Double = 0.5
+
+    enum CodingKeys: String, CodingKey {
+        case db, fade
+        case cutoffHz = "cutoff_hz"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if c.contains(.db) {
+            db = try c.decodeIfPresent(Float.self, forKey: .db)
+        } else {
+            db = -12
+        }
+        cutoffHz = try c.decodeIfPresent(Float.self, forKey: .cutoffHz)
+        fade = try c.decodeIfPresent(Double.self, forKey: .fade) ?? 0.5
+    }
+
+    /// Always writes db and cutoff_hz (null = off).
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        if let db { try c.encode(db, forKey: .db) } else { try c.encodeNil(forKey: .db) }
+        if let cutoffHz { try c.encode(cutoffHz, forKey: .cutoffHz) } else { try c.encodeNil(forKey: .cutoffHz) }
+        try c.encode(fade, forKey: .fade)
+    }
+}
+
+/// How Stop All ends things.
+struct StopAllStyle: Codable, Equatable {
+    var volume = true
+    var cutoffHz: Float?
+
+    enum CodingKeys: String, CodingKey {
+        case volume
+        case cutoffHz = "cutoff_hz"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        volume = try c.decodeIfPresent(Bool.self, forKey: .volume) ?? true
+        cutoffHz = try c.decodeIfPresent(Float.self, forKey: .cutoffHz)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(volume, forKey: .volume)
+        if let cutoffHz { try c.encode(cutoffHz, forKey: .cutoffHz) } else { try c.encodeNil(forKey: .cutoffHz) }
+    }
+}
+
+/// What the space bar does.
+enum SpaceAction: String, Codable, CaseIterable {
+    case go
+    case stopAll = "stop_all"
+    case fadeLast = "fade_last"
+    case stopLast = "stop_last"
+    case pauseLast = "pause_last"
+    case duck
+    case nothing
+
+    var label: String {
+        switch self {
+        case .go: return "GO (fire the rundown's next step)"
+        case .stopAll: return "Stop All"
+        case .fadeLast: return "Fade Last"
+        case .stopLast: return "Stop Last"
+        case .pauseLast: return "Pause / Resume Last"
+        case .duck: return "Duck (tap to toggle, hold to talk)"
+        case .nothing: return "Nothing"
+        }
+    }
+}
+
+/// A pad's reverb (0–1 each).
+struct ReverbDoc: Codable, Equatable {
+    var mix: Float = 0.25
+    var size: Float = 0.5
+}
+
+/// A pad's three-band EQ.
+struct EqDoc: Codable, Equatable {
+    var lowDb: Float = 0
+    var midDb: Float = 0
+    var midHz: Float = 1000
+    var highDb: Float = 0
+
+    enum CodingKeys: String, CodingKey {
+        case lowDb = "low_db"
+        case midDb = "mid_db"
+        case midHz = "mid_hz"
+        case highDb = "high_db"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lowDb = try c.decodeIfPresent(Float.self, forKey: .lowDb) ?? 0
+        midDb = try c.decodeIfPresent(Float.self, forKey: .midDb) ?? 0
+        midHz = try c.decodeIfPresent(Float.self, forKey: .midHz) ?? 1000
+        highDb = try c.decodeIfPresent(Float.self, forKey: .highDb) ?? 0
+    }
+
+    var isFlat: Bool { abs(lowDb) < 0.05 && abs(midDb) < 0.05 && abs(highDb) < 0.05 }
 }
 
 /// A named pad colour kept with the show.
@@ -484,6 +647,17 @@ struct CueDoc: Codable, Equatable {
     var playMode: PlayMode = .bank
     /// Actions run, in order, each time the pad starts.
     var onFire: [FireAction] = []
+    /// Three-band EQ; nil = flat.
+    var eq: EqDoc?
+    /// Title colour; nil = the show's default (automatic if unset).
+    var textColor: String?
+    /// A heading button with no sound.
+    var label = false
+    /// Speed without changing pitch (1.1 = 10 % faster).
+    var tempo: Double?
+    /// Stretch or squeeze to exactly this many seconds (wins over tempo).
+    var fitSeconds: Double?
+    var reverb: ReverbDoc?
 
     /// Has a play mode or actions worth flagging on the pad.
     var hasActions: Bool { playMode != .bank || !onFire.isEmpty }
@@ -496,6 +670,9 @@ struct CueDoc: Codable, Equatable {
         case levelMatch = "level_match"
         case playMode = "play_mode"
         case onFire = "on_fire"
+        case eq, label, tempo, reverb
+        case textColor = "text_color"
+        case fitSeconds = "fit_seconds"
     }
 
     var fadeOutSeconds: Double { fadeOut ?? 0.5 }
@@ -534,6 +711,12 @@ struct CueDoc: Codable, Equatable {
         levelMatch = try c.value(.levelMatch, or: true)
         playMode = try c.value(.playMode, or: .bank)
         onFire = try c.value(.onFire, or: [])
+        eq = try c.decodeIfPresent(EqDoc.self, forKey: .eq)
+        textColor = try c.decodeIfPresent(String.self, forKey: .textColor)
+        label = try c.value(.label, or: false)
+        tempo = try c.decodeIfPresent(Double.self, forKey: .tempo)
+        fitSeconds = try c.decodeIfPresent(Double.self, forKey: .fitSeconds)
+        reverb = try c.decodeIfPresent(ReverbDoc.self, forKey: .reverb)
     }
 
     /// A playlist pad of the given files.
@@ -772,6 +955,10 @@ struct SessionStatus: Decodable, Equatable {
     var watchImports: UInt64
     /// Changes as cloud downloads start and finish.
     var downloads: UInt64
+    /// The Duck button is on.
+    var duck: Bool
+    /// The pad Pause Last paused.
+    var paused: Int?
     /// Watch folders that can't be read right now.
     var missingWatchFolders: [String]
     var previewOutput: Int?

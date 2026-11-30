@@ -11,6 +11,7 @@ use std::sync::atomic::Ordering;
 use rtrb::{Consumer, Producer};
 
 use crate::engine::{Command, EngineConfig, Event, Garbage, PlayerId, Shared};
+use crate::tone::{Sweep, Tone};
 use crate::{LoopCount, MarkerAction, Samples, Timeline};
 
 /// A timeline plus the per-marker runtime state the renderer mutates.
@@ -224,6 +225,13 @@ struct Player {
     route: Route,
     /// Set by `Level` markers; multiplies `gain`.
     level: GainRamp,
+    /// EQ and the Stop All low-pass.
+    tone: Tone,
+    /// Frames left before a styled Stop All stops this player (when it
+    /// doesn't fade the volume).
+    stop_after: Option<Samples>,
+    /// Mixed through the duck bus.
+    duckable: bool,
 }
 
 /// Which output channels a player feeds.
@@ -248,8 +256,11 @@ impl Route {
 }
 
 impl Player {
-    fn new(id: PlayerId, ramp_frames: u32, declick: Samples) -> Self {
+    fn new(id: PlayerId, ramp_frames: u32, declick: Samples, rate: u32, channels: usize) -> Self {
         Self {
+            tone: Tone::new(rate, channels),
+            stop_after: None,
+            duckable: true,
             id,
             timeline: None,
             transport: Transport::STOPPED,
@@ -444,6 +455,9 @@ impl Player {
         self.crossfade = None;
         self.released = false;
         self.level.jump(1.0);
+        // A Stop All sweep ends with the stop; the next start is clean.
+        self.stop_after = None;
+        self.tone.reset();
         if let Some(tl) = self.timeline.as_deref_mut() {
             tl.reset_loops();
         }
@@ -492,12 +506,19 @@ impl Player {
             if let Some(f) = self.fade_out {
                 len = len.min(f.remaining);
             }
+            if let Some(n) = self.stop_after {
+                len = len.min(n);
+            }
 
             if len > 0 {
                 let span = &mut out[frame * ch..(frame + len as usize) * ch];
                 mix_timeline(&tl.timeline, pos, span, ch, self.route);
                 self.apply_crossfade(&tl.timeline, span, aux, ch);
+                self.tone.process(span, ch);
                 self.apply_gain(span, ch);
+                if let Some(n) = self.stop_after.as_mut() {
+                    *n -= len;
+                }
                 self.transport.position = pos + len;
                 self.transport.handled_at = None;
                 frame += len as usize;
@@ -506,6 +527,9 @@ impl Player {
 
             if self.fade_out.is_some_and(|f| f.remaining == 0) {
                 self.finish_stop(outbox);
+            } else if self.stop_after == Some(0) {
+                self.stop_after = None;
+                self.stop(outbox);
             }
         }
     }
@@ -742,6 +766,12 @@ pub struct Renderer {
     master: GainRamp,
     /// Pre-sized; never grows on the audio thread.
     requests: Vec<Request>,
+    /// The duck bus: duckable players are mixed here, then turned down
+    /// and low-passed together.
+    bus: Box<[f32]>,
+    duck_gain: GainRamp,
+    duck_lowpass: Sweep,
+    duck_state: Box<[f32]>,
 }
 
 impl Renderer {
@@ -766,9 +796,15 @@ impl Renderer {
                         PlayerId(i),
                         config.gain_ramp_frames,
                         Samples::from(config.declick_frames),
+                        config.sample_rate,
+                        channels,
                     )
                 })
                 .collect(),
+            bus: vec![0.0; config.max_block_frames * channels].into_boxed_slice(),
+            duck_gain: GainRamp::new(1.0, config.gain_ramp_frames),
+            duck_lowpass: Sweep::new(config.sample_rate),
+            duck_state: vec![0.0; channels * 2].into_boxed_slice(),
             scratch: vec![0.0; config.max_block_frames * channels].into_boxed_slice(),
             aux: vec![0.0; config.max_block_frames * channels].into_boxed_slice(),
             master: GainRamp::new(1.0, config.gain_ramp_frames),
@@ -806,6 +842,10 @@ impl Renderer {
             master,
             max_block_frames,
             requests,
+            bus,
+            duck_gain,
+            duck_lowpass,
+            duck_state,
             ..
         } = self;
         let mut outbox = Outbox {
@@ -816,6 +856,12 @@ impl Renderer {
 
         for block in out[..usable].chunks_mut(*max_block_frames * ch) {
             let frames = block.len() / ch;
+            // Ducking: duckable players are mixed into the bus first.
+            let ducking = !duck_gain.is_unity() || duck_lowpass.active();
+            let bus = &mut bus[..block.len()];
+            if ducking {
+                bus.fill(0.0);
+            }
             let mut t = 0;
             while t < frames {
                 // Markers at this instant on players that act on others.
@@ -836,6 +882,7 @@ impl Renderer {
                     }
                 }
                 let slice = &mut block[t * ch..end * ch];
+                let bus_slice = &mut bus[t * ch..end * ch];
                 for player in players.iter_mut() {
                     if !player.transport.playing {
                         continue;
@@ -843,11 +890,27 @@ impl Renderer {
                     let scratch = &mut scratch[..slice.len()];
                     scratch.fill(0.0);
                     player.render(scratch, &mut aux[..slice.len()], ch, &mut outbox);
-                    for (o, s) in slice.iter_mut().zip(scratch.iter()) {
+                    let target = if ducking && player.duckable {
+                        &mut *bus_slice
+                    } else {
+                        &mut *slice
+                    };
+                    for (o, s) in target.iter_mut().zip(scratch.iter()) {
                         *o += *s;
                     }
                 }
                 t = end;
+            }
+            if ducking {
+                if duck_lowpass.active() {
+                    duck_lowpass.process(bus, ch, duck_state);
+                }
+                for (frame, mixed) in block.chunks_exact_mut(ch).zip(bus.chunks_exact(ch)) {
+                    let g = duck_gain.next();
+                    for (o, s) in frame.iter_mut().zip(mixed) {
+                        *o += *s * g;
+                    }
+                }
             }
             if !master.is_unity() {
                 for frame in block.chunks_exact_mut(ch) {
@@ -936,19 +999,44 @@ impl Renderer {
                         player.start_fade_out(length);
                     }
                 }
-                Command::StopAll { fade } => {
+                Command::StopAll {
+                    fade,
+                    volume,
+                    cutoff_hz,
+                } => {
                     for player in self.players.iter_mut() {
                         if !player.transport.playing {
                             continue;
                         }
                         if fade == 0 {
                             player.stop(&mut outbox);
-                        } else {
+                            continue;
+                        }
+                        if cutoff_hz.is_finite() {
+                            player.tone.lowpass.set(cutoff_hz, fade);
+                        }
+                        if volume {
                             player.start_fade_out(fade);
+                        } else {
+                            player.stop_after = Some(fade);
                         }
                     }
                 }
                 Command::SetMasterGain(gain) => self.master.set(gain),
+                Command::SetPlayerEq(id, sections, on) => {
+                    self.players[id.0 as usize].tone.set_eq(sections, on);
+                }
+                Command::SetDuckable(id, duckable) => {
+                    self.players[id.0 as usize].duckable = duckable;
+                }
+                Command::SetDuck {
+                    gain,
+                    cutoff_hz,
+                    frames,
+                } => {
+                    self.duck_gain.set_over(gain, frames);
+                    self.duck_lowpass.set(cutoff_hz, Samples::from(frames));
+                }
             }
         }
     }
